@@ -28,39 +28,48 @@
     <artifactId>forwardmeasure-jpa-contract-tests</artifactId>
     <name>ForwardMeasure JPA Contract Tests</name>
 
+    <!-- Shared contracts, entities and migrations are test fixtures, attached below at test-compile.
+         Their assertions must not enter the production coverage inventory or runtime classpath. -->
     <dependencies>
         <dependency>
             <groupId>jakarta.inject</groupId>
             <artifactId>jakarta.inject-api</artifactId>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>${project.groupId}</groupId>
             <artifactId>forwardmeasure-jpa-core</artifactId>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>${project.groupId}</groupId>
             <artifactId>forwardmeasure-jpa-identity</artifactId>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>${project.groupId}</groupId>
             <artifactId>forwardmeasure-jpa-async-task</artifactId>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
-            <scope>provided</scope>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>${project.groupId}</groupId>
             <artifactId>forwardmeasure-jpa-locking</artifactId>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>${project.groupId}</groupId>
             <artifactId>forwardmeasure-jpa-liquibase</artifactId>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter-api</artifactId>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -88,4 +97,50 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>io.smallrye</groupId>
+                <artifactId>jandex-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>index-contract-test-fixtures</id>
+                        <phase>test-compile</phase>
+                        <goals><goal>jandex</goal></goals>
+                        <configuration>
+                            <processDefaultFileSet>false</processDefaultFileSet>
+                            <fileSets>
+                                <fileSet>
+                                    <directory>${project.build.testOutputDirectory}</directory>
+                                    <includes><include>**/*.class</include></includes>
+                                    <excludes>
+                                        <exclude>**/*Test.class</exclude>
+                                        <exclude>**/*Test$*.class</exclude>
+                                    </excludes>
+                                </fileSet>
+                            </fileSets>
+                            <indexDir>${project.build.testOutputDirectory}/META-INF</indexDir>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>attach-contract-test-fixtures</id>
+                        <phase>test-compile</phase>
+                        <goals><goal>test-jar</goal></goals>
+                        <configuration>
+                            <excludes>
+                                <exclude>**/*Test.class</exclude>
+                                <exclude>**/*Test$*.class</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 </project>

@@ -25,6 +25,30 @@ The aggregate report includes classes and execution data from:
 not its test-support classes. The BOM, parent POM, and coverage module contain
 no production Java classes and do not affect the result.
 
+Shared contract assertions, fixture entities/repositories/services and their Liquibase changelog
+live under `forwardmeasure-jpa-contract-tests/src/test`. The module attaches an indexed test JAR at
+`test-compile`, so the framework adapters can compile against the current reactor fixtures. Consume
+it with the parent/BOM-managed version:
+
+```xml
+<dependency>
+    <groupId>com.forwardmeasure.jpa</groupId>
+    <artifactId>forwardmeasure-jpa-contract-tests</artifactId>
+    <type>test-jar</type>
+    <classifier>tests</classifier>
+    <scope>test</scope>
+</dependency>
+```
+
+The module's own executable tests are not exported in that test JAR. All contract assertions remain
+in place; the framework suites still execute the persistence and service contracts against real
+PostgreSQL. Their execution data continues to cover the production modules in the aggregate.
+
+The Quarkus adapter includes the test-scoped `quarkus-jacoco` extension. The platform agent excludes
+`QuarkusClassLoader` to avoid instrumenting those classes twice, so the extension must collect
+`@QuarkusTest` application coverage. The inherited Surefire settings direct that data into the
+module's `target/jacoco.exec`, preserving ordinary JUnit coverage in the same file.
+
 ## Quality Gates
 
 Every `mvn verify` enforces the following aggregate limits:
@@ -32,7 +56,7 @@ Every `mvn verify` enforces the following aggregate limits:
 | Metric | Required value |
 | --- | ---: |
 | Line coverage | At least 85% |
-| Branch coverage | At least 75% |
+| Branch coverage | At least 85% |
 | Completely missed production classes | 0 |
 
 The missed-class gate prevents a strong aggregate percentage from hiding an

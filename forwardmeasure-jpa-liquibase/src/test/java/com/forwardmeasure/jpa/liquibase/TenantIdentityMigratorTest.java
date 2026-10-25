@@ -17,13 +17,17 @@
 package com.forwardmeasure.jpa.liquibase;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.forwardmeasure.database.migration.api.MigrationException;
 import com.forwardmeasure.jpa.tenancy.TenantId;
 import com.forwardmeasure.jpa.tenancy.TenantSchema;
 import com.forwardmeasure.testcontainers.junit.postgresql.WithPostgreSqlContainer;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlTestContainer;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.UUID;
@@ -151,6 +155,46 @@ class TenantIdentityMigratorTest {
     assertThrows(
         IllegalArgumentException.class, () -> migrator.grantRead("x\"; drop schema identity"));
     assertThrows(IllegalArgumentException.class, () -> migrator.grantProvisioning(""));
+  }
+
+  // A failed GRANT must report the operation and retain PostgreSQL's error, with no open lock.
+  @Test
+  void aMissingGranteeReportsTheDatabaseFailureAndRollsBack(PostgreSqlTestContainer database)
+      throws Exception {
+    var migrator = new TenantIdentityMigrator(database.dataSource());
+    migrator.migrate();
+    String role = "missing_" + UUID.randomUUID().toString().replace("-", "");
+
+    var failure =
+        assertThrows(TenantIdentityMigrationException.class, () -> migrator.grantRead(role));
+
+    assertEquals("Failed to grant read on the tenant identity schema", failure.getMessage());
+    var sqlFailure = assertInstanceOf(SQLException.class, failure.getCause());
+    assertEquals("42704", sqlFailure.getSQLState());
+    createLoginRole(database, role);
+    migrator.grantRead(role);
+    try (var connection = connectAs(database, role);
+        var statement = connection.createStatement();
+        var rows = statement.executeQuery("SELECT count(*) FROM identity.actor")) {
+      assertTrue(rows.next(), "The recovered grant must allow the real role to read actors");
+    }
+  }
+
+  // A broken runtime classpath must report migration failure rather than claim an empty migration.
+  @Test
+  void anUnavailableIdentityChangelogPreservesTheMigrationFailure(PostgreSqlTestContainer database)
+      throws Exception {
+    try (var noResources = new URLClassLoader(new URL[0], null)) {
+      var migrator = new TenantIdentityMigrator(database.dataSource(), noResources);
+
+      var failure = assertThrows(TenantIdentityMigrationException.class, migrator::migrate);
+
+      assertEquals("Failed to migrate the tenant identity schema", failure.getMessage());
+      assertInstanceOf(MigrationException.class, failure.getCause());
+    }
+    var recovered = new TenantIdentityMigrator(database.dataSource()).migrate();
+    assertTrue(
+        recovered.status().current(), "The failed migration must release its database locks");
   }
 
   private static long insertActor(

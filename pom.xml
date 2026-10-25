@@ -122,6 +122,13 @@
             </dependency>
             <dependency>
                 <groupId>com.forwardmeasure.jpa</groupId>
+                <artifactId>forwardmeasure-jpa-contract-tests</artifactId>
+                <type>test-jar</type>
+                <classifier>tests</classifier>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.forwardmeasure.jpa</groupId>
                 <artifactId>forwardmeasure-jpa-quarkus</artifactId>
                 <version>${project.version}</version>
             </dependency>

@@ -17,6 +17,7 @@
 package com.forwardmeasure.jpa.datasource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -25,13 +26,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.forwardmeasure.jpa.tenancy.TenantDatabase;
 import com.forwardmeasure.testcontainers.junit.postgresql.WithPostgreSqlContainer;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlTestContainer;
+import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.Map;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 
@@ -54,6 +58,75 @@ class TenantDataSourceRegistryTest {
         new TenantDataSourceRegistry(realTemplate(container))) {
       TenantDatabase database = new TenantDatabase(container.databaseName());
       assertSame(registry.dataSourceFor(database), registry.dataSourceFor(database));
+    }
+  }
+
+  // Cached JDBC wrapper handles must route unwrap as well as connections into the active scope.
+  @Test
+  void cachedHandlesRouteOnlyTheMatchingTenantAndPreserveExistingStartupOptions(
+      PostgreSqlTestContainer container) throws Exception {
+    var database = new TenantDatabase(container.databaseName());
+    var ordinary = realTemplate(container);
+    var template =
+        new TenantDataSourceTemplate(
+            ordinary.jdbcUrlPrefix(),
+            ordinary.username(),
+            ordinary.password(),
+            0,
+            3,
+            ordinary.idleEvictionTimeout(),
+            Map.of("options", "-c statement_timeout=7000"));
+    var registry = new TenantDataSourceRegistry(template);
+    try (registry) {
+      var provider = registry.dataSourceFor(database);
+      assertSame(provider, provider.unwrap(DataSource.class));
+      assertTrue(provider.isWrapperFor(DataSource.class));
+      assertTrue(provider.isWrapperFor(HikariDataSource.class));
+      assertFalse(provider.isWrapperFor(Connection.class));
+      assertThrows(SQLException.class, () -> provider.unwrap(Connection.class));
+      assertThrows(
+          SQLFeatureNotSupportedException.class,
+          () -> provider.getConnection(container.username(), container.password()));
+      assertThrows(SQLFeatureNotSupportedException.class, provider::getParentLogger);
+      var regularPool = provider.unwrap(HikariDataSource.class);
+
+      try (var scope =
+          TransactionDeadlineScope.open(
+              TenantDatabase.forAlias("another-tenant"), Duration.ofSeconds(5))) {
+        assertSame(regularPool, provider.unwrap(HikariDataSource.class));
+        assertTimeouts(provider, "0", "7s");
+      }
+
+      HikariDataSource deadlinePool;
+      try (var scope = TransactionDeadlineScope.open(database, Duration.ofSeconds(5))) {
+        deadlinePool = provider.unwrap(HikariDataSource.class);
+        assertNotSame(regularPool, deadlinePool);
+        assertSame(deadlinePool, registry.dataSourceFor(database).unwrap(HikariDataSource.class));
+        assertTimeouts(provider, "5s", "7s");
+      }
+      assertTrue(deadlinePool.isClosed(), "Closing a deadline must discard its private pool");
+      assertFalse(regularPool.isClosed(), "The ordinary pool must survive the deadline");
+      assertSame(regularPool, provider.unwrap(HikariDataSource.class));
+      assertTimeouts(provider, "0", "7s");
+
+      registry.close();
+      assertTrue(regularPool.isClosed());
+      assertThrows(IllegalStateException.class, () -> registry.dataSourceFor(database));
+      assertThrows(IllegalStateException.class, provider::getConnection);
+    }
+  }
+
+  private static void assertTimeouts(DataSource provider, String transaction, String statement)
+      throws SQLException {
+    try (var connection = provider.getConnection();
+        var query = connection.createStatement();
+        var rows =
+            query.executeQuery(
+                "select current_setting('transaction_timeout'),"
+                    + " current_setting('statement_timeout')")) {
+      assertTrue(rows.next());
+      assertEquals(transaction, rows.getString(1));
+      assertEquals(statement, rows.getString(2));
     }
   }
 

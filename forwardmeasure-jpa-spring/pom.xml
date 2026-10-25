@@ -100,6 +100,8 @@
         <dependency>
             <groupId>${project.groupId}</groupId>
             <artifactId>forwardmeasure-jpa-contract-tests</artifactId>
+            <type>test-jar</type>
+            <classifier>tests</classifier>
             <scope>test</scope>
         </dependency>
     </dependencies>

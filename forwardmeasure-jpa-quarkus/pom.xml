@@ -77,6 +77,13 @@
             <scope>test</scope>
         </dependency>
         <dependency>
+            <!-- The shared JaCoCo agent excludes QuarkusClassLoader; this extension records
+                 @QuarkusTest application coverage in the shared per-module jacoco.exec instead. -->
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-jacoco</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <!-- Reads src/test/resources/application.yaml (the org-wide config format) - Quarkus
                  itself only reads application.properties without this extension. -->
             <groupId>io.quarkus</groupId>
@@ -104,6 +111,8 @@
         <dependency>
             <groupId>${project.groupId}</groupId>
             <artifactId>forwardmeasure-jpa-contract-tests</artifactId>
+            <type>test-jar</type>
+            <classifier>tests</classifier>
             <scope>test</scope>
         </dependency>
         <dependency>
