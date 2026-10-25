@@ -165,7 +165,9 @@
                 <executions>
                     <execution>
                         <id>stage-production-classes-for-coverage-check</id>
-                        <phase>process-classes</phase>
+                        <!-- Reactor dependencies provide their JARs after package, which must
+                             precede unpacking them for the verify-time coverage gate. -->
+                        <phase>prepare-package</phase>
                         <goals>
                             <goal>unpack-dependencies</goal>
                         </goals>
