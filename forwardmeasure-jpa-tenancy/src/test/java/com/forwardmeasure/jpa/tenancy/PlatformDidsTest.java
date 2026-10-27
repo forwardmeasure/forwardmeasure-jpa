@@ -60,6 +60,32 @@ class PlatformDidsTest {
   }
 
   @Test
+  void readsTheEntitySubjectOnlyFromThisTenantsCanonicalEntityDids() {
+    UUID tenant = UUID.fromString("c0d34a2f-387e-4c89-9b84-75c5bbff9a61");
+    UUID otherTenant = UUID.fromString("5a1f3c9e-0d2b-4b7a-8e61-3f9c2d7a4b10");
+    UUID subject = UUID.fromString("0b7e8a8e-9d5c-4f0e-8f53-2b1d6b1c7e11");
+
+    assertEquals(Optional.of(subject), DIDS.entitySubject(tenant, DIDS.entity(tenant, subject)));
+    assertEquals(Optional.empty(), DIDS.entitySubject(otherTenant, DIDS.entity(tenant, subject)));
+    assertEquals(
+        Optional.empty(),
+        DIDS.entitySubject(tenant, new PlatformDids("other").entity(tenant, subject)));
+    assertEquals(Optional.empty(), DIDS.entitySubject(tenant, DIDS.bundle("fei")));
+    // Only the canonical spelling DIDS.entity mints names a subject.
+    assertEquals(
+        Optional.empty(),
+        DIDS.entitySubject(
+            tenant,
+            Did.parse("did:fwm:entity:" + tenant + ":" + subject.toString().toUpperCase())));
+    assertEquals(
+        Optional.empty(),
+        DIDS.entitySubject(tenant, Did.parse("did:fwm:entity:" + tenant + ":" + subject + ":x")));
+    assertEquals(
+        Optional.empty(),
+        DIDS.entitySubject(tenant, Did.parse("did:fwm:entity:" + tenant + ":not-a-uuid")));
+  }
+
+  @Test
   void rejectsInvalidMethodsAndDomains() {
     assertThrows(IllegalArgumentException.class, () -> new PlatformDids("FWM"));
     assertThrows(IllegalArgumentException.class, () -> new PlatformDids("f-w-m"));

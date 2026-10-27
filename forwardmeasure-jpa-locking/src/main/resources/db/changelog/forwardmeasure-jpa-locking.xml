@@ -24,11 +24,6 @@
     <changeSet
         id="forwardmeasure-jpa-locking-001-system-lock"
         author="forwardmeasure">
-        <preConditions onFail="MARK_RAN">
-            <not>
-                <tableExists tableName="system_lock" />
-            </not>
-        </preConditions>
         <comment>
             Create the tenant-local named mutex table. Applications own the
             separate changesets that seed their lock names.

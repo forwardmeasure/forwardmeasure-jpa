@@ -77,6 +77,29 @@ public record PlatformDids(String method) {
     return Did.parse("did:" + method + ":" + ENTITY + ":" + tenantId + ":" + subjectUuid);
   }
 
+  /**
+   * The subject UUID when {@code did} is this platform's canonical entity DID for {@code tenantId}
+   * - the inverse of {@link #entity(UUID, UUID)}. Empty for any other DID: another method, another
+   * tenant, a bundle DID, or a non-canonical spelling. A canonical entity DID names its subject by
+   * construction, so resolving one never depends on a DID document having been minted.
+   */
+  public Optional<UUID> entitySubject(UUID tenantId, Did did) {
+    Objects.requireNonNull(tenantId, "tenantId");
+    Objects.requireNonNull(did, "did");
+    String prefix = ENTITY + ":" + tenantId + ":";
+    String id = did.methodSpecificId();
+    if (!method.equals(did.method()) || !id.startsWith(prefix)) {
+      return Optional.empty();
+    }
+    String subject = id.substring(prefix.length());
+    try {
+      UUID parsed = UUID.fromString(subject);
+      return parsed.toString().equals(subject) ? Optional.of(parsed) : Optional.empty();
+    } catch (IllegalArgumentException notUuid) {
+      return Optional.empty();
+    }
+  }
+
   /** {@code text} with every {@value #BUNDLE_DID_TOKEN} replaced by {@code domain}'s bundle DID. */
   public String renderBundleDid(String text, String domain) {
     Objects.requireNonNull(text, "text");
