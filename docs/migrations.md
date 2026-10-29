@@ -127,7 +127,7 @@ Command, from `forwardmeasure-openworkflow/`:
 ```bash
 FWD_BUILD_MEMORY_HIGH=12G FWD_BUILD_MEMORY_MAX=16G FWD_BUILD_SWAP_MAX=1G \
 ./scripts/build-bounded.sh \
-  -f ../forwardmeasure-platform/reactor.xml -Pitineris \
+  -f ../forwardmeasure-platform/reactor.xml \
   -T1 -B -ntp -fae \
   -Dmdep.skip=true -Dskip.npm -Dskip.installnodenpm \
   -DskipTests -DskipITs -Dmaven.test.skip=false \
