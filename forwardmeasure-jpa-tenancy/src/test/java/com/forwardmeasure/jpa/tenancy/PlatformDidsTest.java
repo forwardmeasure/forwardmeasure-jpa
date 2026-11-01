@@ -86,6 +86,27 @@ class PlatformDidsTest {
   }
 
   @Test
+  void mintsAndReadsExecutionDidsLikeEntityDids() {
+    UUID tenant = UUID.fromString("c0d34a2f-387e-4c89-9b84-75c5bbff9a61");
+    UUID otherTenant = UUID.fromString("5a1f3c9e-0d2b-4b7a-8e61-3f9c2d7a4b10");
+    UUID execution = UUID.fromString("0b7e8a8e-9d5c-4f0e-8f53-2b1d6b1c7e11");
+
+    assertEquals(
+        "did:fwm:execution:" + tenant + ":" + execution,
+        DIDS.execution(tenant, execution).value());
+    assertEquals(
+        Optional.of(execution), DIDS.executionSubject(tenant, DIDS.execution(tenant, execution)));
+    assertEquals(
+        Optional.empty(), DIDS.executionSubject(otherTenant, DIDS.execution(tenant, execution)));
+    assertEquals(
+        Optional.empty(),
+        DIDS.executionSubject(tenant, new PlatformDids("other").execution(tenant, execution)));
+    // An entity DID is not an execution DID, even for the same tenant and uuid.
+    assertEquals(
+        Optional.empty(), DIDS.executionSubject(tenant, DIDS.entity(tenant, execution)));
+  }
+
+  @Test
   void rejectsInvalidMethodsAndDomains() {
     assertThrows(IllegalArgumentException.class, () -> new PlatformDids("FWM"));
     assertThrows(IllegalArgumentException.class, () -> new PlatformDids("f-w-m"));
