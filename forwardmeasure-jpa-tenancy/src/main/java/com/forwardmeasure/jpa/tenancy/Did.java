@@ -42,6 +42,16 @@ public record Did(String value) implements Comparable<Did> {
     return new Did(value);
   }
 
+  /** {@code null} for a {@code null} or blank value, otherwise the parsed DID. */
+  public static Did ofNullable(String value) {
+    return value == null || value.isBlank() ? null : parse(value);
+  }
+
+  /** The DID's string value, or {@code null} when {@code did} is {@code null}. */
+  public static String valueOrNull(Did did) {
+    return did == null ? null : did.value();
+  }
+
   public String method() {
     int start = "did:".length();
     return value.substring(start, value.indexOf(':', start));
