@@ -44,7 +44,6 @@ public record PlatformDids(String method) {
   private static final Pattern SEGMENT = Pattern.compile("^[A-Za-z0-9._-]+$");
   private static final String BUNDLE = "bundle";
   private static final String ENTITY = "entity";
-  private static final String EXECUTION = "execution";
 
   public PlatformDids {
     Objects.requireNonNull(method, "method");
@@ -76,39 +75,6 @@ public record PlatformDids(String method) {
     Objects.requireNonNull(tenantId, "tenantId");
     Objects.requireNonNull(subjectUuid, "subjectUuid");
     return Did.parse("did:" + method + ":" + ENTITY + ":" + tenantId + ":" + subjectUuid);
-  }
-
-  /**
-   * One workflow execution's platform identity, {@code did:<method>:execution:<tenantId>:<uuid>}.
-   * The engine's internal {@code WorkflowExecutionId} (a config-free sharding/journal key) stays
-   * {@code tenant:exec}; this is the externally addressable DID form, minted where the configured
-   * method is available, exactly as an actor has an internal id and a {@code did:web} identity.
-   */
-  public Did execution(UUID tenantId, UUID executionUuid) {
-    Objects.requireNonNull(tenantId, "tenantId");
-    Objects.requireNonNull(executionUuid, "executionUuid");
-    return Did.parse("did:" + method + ":" + EXECUTION + ":" + tenantId + ":" + executionUuid);
-  }
-
-  /**
-   * The execution UUID when {@code did} is this platform's canonical execution DID for {@code
-   * tenantId} - the inverse of {@link #execution(UUID, UUID)}. Empty for any other DID.
-   */
-  public Optional<UUID> executionSubject(UUID tenantId, Did did) {
-    Objects.requireNonNull(tenantId, "tenantId");
-    Objects.requireNonNull(did, "did");
-    String prefix = EXECUTION + ":" + tenantId + ":";
-    String id = did.methodSpecificId();
-    if (!method.equals(did.method()) || !id.startsWith(prefix)) {
-      return Optional.empty();
-    }
-    String subject = id.substring(prefix.length());
-    try {
-      UUID parsed = UUID.fromString(subject);
-      return parsed.toString().equals(subject) ? Optional.of(parsed) : Optional.empty();
-    } catch (IllegalArgumentException notUuid) {
-      return Optional.empty();
-    }
   }
 
   /**
