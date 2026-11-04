@@ -32,6 +32,7 @@ public enum FunctionalSchema {
   ENTITY_INTELLIGENCE("entity_intelligence"),
   DECISION_INTELLIGENCE("decision_intelligence"),
   AGENT_OS("agent_os"),
+  RAG("rag"),
 
   /**
    * Shared by every agent in forwardmeasure-agent-ensemble (Indexical first; Selfsame and Custodex

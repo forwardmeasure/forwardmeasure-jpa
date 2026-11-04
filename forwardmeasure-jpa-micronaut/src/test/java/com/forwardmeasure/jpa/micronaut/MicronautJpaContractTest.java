@@ -218,6 +218,16 @@ class MicronautJpaContractTest implements TestPropertyProvider {
   }
 
   @Test
+  void transactionalServiceProxyPreservesTheObjectIdentityContract() {
+    assertTrue(actorService.equals(actorService));
+    org.junit.jupiter.api.Assertions.assertFalse(actorService.equals(new Object()));
+    assertEquals(System.identityHashCode(actorService), actorService.hashCode());
+    assertEquals(
+        "MicronautTransactionalServiceProxy[" + ActorService.class.getName() + "]",
+        actorService.toString());
+  }
+
+  @Test
   void unscopedPersistenceAndLockingFailClosed() {
     assertThrows(RuntimeException.class, actors::count);
     assertThrows(RuntimeException.class, () -> systemLocks.acquireLock("contract-lock"));

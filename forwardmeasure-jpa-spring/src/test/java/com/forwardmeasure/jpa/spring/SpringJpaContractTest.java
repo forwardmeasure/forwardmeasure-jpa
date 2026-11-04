@@ -17,7 +17,9 @@
 package com.forwardmeasure.jpa.spring;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -189,6 +191,15 @@ class SpringJpaContractTest {
     } finally {
       tenantConnections.releaseAnyConnection(connection);
     }
+  }
+
+  @Test
+  void tenantConnectionProviderCannotBeUnwrappedToBypassRouting() {
+    assertTrue(tenantConnections.isUnwrappableAs(MultiTenantConnectionProvider.class));
+    assertSame(tenantConnections, tenantConnections.unwrap(MultiTenantConnectionProvider.class));
+    assertFalse(tenantConnections.isUnwrappableAs(javax.sql.DataSource.class));
+    assertThrows(
+        IllegalArgumentException.class, () -> tenantConnections.unwrap(javax.sql.DataSource.class));
   }
 
   @AfterAll
