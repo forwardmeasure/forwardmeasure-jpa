@@ -16,6 +16,8 @@
  */
 package com.forwardmeasure.jpa.tenancy;
 
+import com.forwardmeasure.platform.identifiers.TenantId;
+
 /**
  * The schema a given product owns within one tenant's own {@link TenantDatabase} - the second,
  * fixed axis of tenant routing alongside the dynamically-resolved {@link TenantDatabase} itself.

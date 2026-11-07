@@ -16,6 +16,7 @@
  */
 package com.forwardmeasure.jpa.tenancy;
 
+import com.forwardmeasure.platform.identifiers.TenantId;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Objects;

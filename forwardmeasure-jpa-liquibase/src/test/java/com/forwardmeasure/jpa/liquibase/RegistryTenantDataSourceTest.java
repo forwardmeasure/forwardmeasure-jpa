@@ -24,9 +24,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.forwardmeasure.jpa.datasource.TenantDataSourceRegistry;
 import com.forwardmeasure.jpa.datasource.TenantDataSourceTemplate;
-import com.forwardmeasure.jpa.tenancy.Did;
 import com.forwardmeasure.jpa.tenancy.TenantDatabase;
-import com.forwardmeasure.jpa.tenancy.TenantId;
+import com.forwardmeasure.platform.identifiers.Did;
+import com.forwardmeasure.platform.identifiers.TenantId;
 import com.forwardmeasure.testcontainers.junit.postgresql.WithPostgreSqlContainer;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlTestContainer;
 import java.sql.SQLException;

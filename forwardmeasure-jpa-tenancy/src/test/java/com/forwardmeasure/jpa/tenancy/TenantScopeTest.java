@@ -20,6 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.forwardmeasure.platform.identifiers.Did;
+import com.forwardmeasure.platform.identifiers.TenantId;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
@@ -30,9 +32,11 @@ class TenantScopeTest {
   void nestedScopeRestoresAndThenClearsTenant() {
     ThreadBoundTenantScope scope = new ThreadBoundTenantScope();
     TenantId first =
-        TenantId.forDid(com.forwardmeasure.jpa.tenancy.Did.parse("did:fwmtest:tenant:lux"));
+        TenantId.forDid(
+            com.forwardmeasure.platform.identifiers.Did.parse("did:fwmtest:tenant:lux"));
     TenantId second =
-        TenantId.forDid(com.forwardmeasure.jpa.tenancy.Did.parse("did:fwmtest:tenant:acme"));
+        TenantId.forDid(
+            com.forwardmeasure.platform.identifiers.Did.parse("did:fwmtest:tenant:acme"));
 
     try (TenantScope.Scope ignored = scope.open(first)) {
       assertEquals(first, scope.currentRequired());
@@ -50,10 +54,12 @@ class TenantScopeTest {
     ThreadBoundTenantScope scope = new ThreadBoundTenantScope();
     TenantScope.Scope outer =
         scope.open(
-            TenantId.forDid(com.forwardmeasure.jpa.tenancy.Did.parse("did:fwmtest:tenant:lux")));
+            TenantId.forDid(
+                com.forwardmeasure.platform.identifiers.Did.parse("did:fwmtest:tenant:lux")));
     TenantScope.Scope inner =
         scope.open(
-            TenantId.forDid(com.forwardmeasure.jpa.tenancy.Did.parse("did:fwmtest:tenant:acme")));
+            TenantId.forDid(
+                com.forwardmeasure.platform.identifiers.Did.parse("did:fwmtest:tenant:acme")));
 
     assertThrows(IllegalStateException.class, outer::close);
     inner.close();
@@ -78,7 +84,8 @@ class TenantScopeTest {
     ThreadBoundTenantScope scope = new ThreadBoundTenantScope();
     TenantScope.Scope tenant =
         scope.open(
-            TenantId.forDid(com.forwardmeasure.jpa.tenancy.Did.parse("did:fwmtest:tenant:lux")));
+            TenantId.forDid(
+                com.forwardmeasure.platform.identifiers.Did.parse("did:fwmtest:tenant:lux")));
 
     try (var executor = Executors.newSingleThreadExecutor()) {
       ExecutionException failure =

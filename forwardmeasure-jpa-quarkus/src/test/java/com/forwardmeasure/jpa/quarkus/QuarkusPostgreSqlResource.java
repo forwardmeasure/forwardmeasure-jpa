@@ -33,10 +33,10 @@ public final class QuarkusPostgreSqlResource implements QuarkusTestResourceLifec
 
   // Routing is resolved through the real tenant registry at connection acquisition.
   static final TenantDatabase TENANT_DATABASE = TenantDatabase.forAlias("contracttest");
-  static final com.forwardmeasure.jpa.tenancy.Did TENANT_DID =
-      com.forwardmeasure.jpa.tenancy.Did.parse("did:fwmtest:tenant:contracttest");
-  static final com.forwardmeasure.jpa.tenancy.TenantId TENANT_ID =
-      com.forwardmeasure.jpa.tenancy.TenantId.forDid(TENANT_DID);
+  static final com.forwardmeasure.platform.identifiers.Did TENANT_DID =
+      com.forwardmeasure.platform.identifiers.Did.parse("did:fwmtest:tenant:contracttest");
+  static final com.forwardmeasure.platform.identifiers.TenantId TENANT_ID =
+      com.forwardmeasure.platform.identifiers.TenantId.forDid(TENANT_DID);
   static final FunctionalSchema SCHEMA = FunctionalSchema.OPENWORKFLOW;
 
   private PostgreSqlTestContainer database;

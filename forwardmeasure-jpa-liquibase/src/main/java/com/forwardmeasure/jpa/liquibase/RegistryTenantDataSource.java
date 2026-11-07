@@ -17,7 +17,7 @@
 package com.forwardmeasure.jpa.liquibase;
 
 import com.forwardmeasure.jpa.datasource.TenantDataSourceRegistry;
-import com.forwardmeasure.jpa.tenancy.TenantId;
+import com.forwardmeasure.platform.identifiers.TenantId;
 import java.io.PrintWriter;
 import java.sql.Connection;
 import java.sql.SQLException;

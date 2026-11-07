@@ -17,7 +17,7 @@
 package com.forwardmeasure.jpa.liquibase;
 
 import com.forwardmeasure.jpa.tenancy.TenantDatabase;
-import com.forwardmeasure.jpa.tenancy.TenantId;
+import com.forwardmeasure.platform.identifiers.TenantId;
 import java.util.Map;
 import java.util.Objects;
 

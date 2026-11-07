@@ -19,6 +19,7 @@ package com.forwardmeasure.jpa.tenancy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.forwardmeasure.platform.identifiers.TenantId;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
