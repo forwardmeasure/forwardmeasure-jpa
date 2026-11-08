@@ -28,6 +28,39 @@
     platform database's own public schema, never into a tenant database (whose identity schema is
     forwardmeasure-jpa-identity.xml).
     -->
+    <changeSet id="platform-registry-000-tenant-registry-read-limit" author="forwardmeasure">
+        <comment>
+            Which tenant each login may see in tenant_registry. A login that serves one tenant has
+            no business knowing which other tenants exist or what their databases are called. A
+            login with no row here, such as a shared service's, sees every tenant. Only the owner
+            (the administrator connection that registers tenants) writes this table. The function
+            runs as its owner, so a login can check its own limit without being able to read or
+            change the table.
+        </comment>
+        <createTable tableName="tenant_registry_read_limit">
+            <column name="role_name" type="TEXT">
+                <constraints primaryKey="true" primaryKeyName="pk_tenant_registry_read_limit" nullable="false"/>
+            </column>
+            <column name="alias" type="TEXT">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <sql>REVOKE ALL ON tenant_registry_read_limit FROM PUBLIC</sql>
+        <sql splitStatements="false">
+            CREATE FUNCTION tenant_registry_row_visible(candidate text)
+              RETURNS boolean
+              LANGUAGE sql STABLE SECURITY DEFINER
+              SET search_path = public, pg_temp
+              AS $body$
+                SELECT NOT EXISTS (
+                         SELECT 1 FROM public.tenant_registry_read_limit
+                         WHERE role_name = session_user::text)
+                    OR EXISTS (
+                         SELECT 1 FROM public.tenant_registry_read_limit
+                         WHERE role_name = session_user::text AND alias = candidate)
+              $body$
+        </sql>
+    </changeSet>
     <changeSet id="platform-registry-001-tenant-registry" author="forwardmeasure">
         <comment>
             Replaces the previous "list of tenants" mechanism (scanning information_schema.schemata
@@ -59,6 +92,9 @@
                 <constraints nullable="false"/>
             </column>
         </createTable>
+        <!-- Each login reads only the rows tenant_registry_read_limit allows; the owner is exempt. -->
+        <sql>ALTER TABLE tenant_registry ENABLE ROW LEVEL SECURITY</sql>
+        <sql>CREATE POLICY tenant_registry_read ON tenant_registry FOR SELECT USING (tenant_registry_row_visible(alias))</sql>
     </changeSet>
     <changeSet id="platform-registry-002-lifecycle-admission" author="forwardmeasure">
         <createTable tableName="lifecycle_admission_instance">
