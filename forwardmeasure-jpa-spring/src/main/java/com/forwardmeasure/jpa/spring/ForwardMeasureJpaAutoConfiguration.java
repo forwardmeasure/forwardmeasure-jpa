@@ -56,13 +56,19 @@ import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfigur
 import org.springframework.boot.hibernate.autoconfigure.HibernatePropertiesCustomizer;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
 
-/** Registers the common JPA components without Spring-specific repositories. */
+/**
+ * Registers the common JPA components without Spring-specific repositories, and builds the named
+ * persistence units outside tenant routing that {@code forwardmeasure.jpa.persistence-units}
+ * declares ({@link NamedPersistenceUnitRegistrar}).
+ */
 @AutoConfiguration
 @AutoConfigureAfter(DataSourceAutoConfiguration.class)
 @AutoConfigureBefore(HibernateJpaAutoConfiguration.class)
 @ConditionalOnSingleCandidate(DataSource.class)
+@Import(NamedPersistenceUnitRegistrar.class)
 public class ForwardMeasureJpaAutoConfiguration {
   @Bean
   @ConditionalOnMissingBean

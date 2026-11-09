@@ -38,19 +38,28 @@ import com.forwardmeasure.jpa.tenancy.FunctionalSchema;
 import com.forwardmeasure.jpa.tenancy.TenantScope;
 import com.forwardmeasure.jpa.tenancy.ThreadBoundTenantScope;
 import io.micronaut.configuration.hibernate.jpa.conf.serviceregistry.builder.configures.StandardServiceRegistryBuilderConfigurer;
+import io.micronaut.context.BeanLocator;
 import io.micronaut.context.annotation.Bean;
+import io.micronaut.context.annotation.EachBean;
 import io.micronaut.context.annotation.Factory;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.annotation.Secondary;
 import io.micronaut.context.annotation.Value;
+import io.micronaut.context.exceptions.DisabledBeanException;
+import io.micronaut.core.annotation.Order;
+import io.micronaut.core.order.Ordered;
 import io.micronaut.data.connection.jdbc.advice.DelegatingDataSource;
+import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.transaction.TransactionOperations;
 import jakarta.inject.Singleton;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.hibernate.Session;
 import org.hibernate.cfg.AvailableSettings;
@@ -72,6 +81,26 @@ public class ForwardMeasureJpaFactory {
   @Requires(beans = EntityManager.class)
   JpaRepositoryContext repositoryContext(EntityManager entityManager) {
     return new JpaRepositoryContext(entityManager);
+  }
+
+  /**
+   * The repository context of a named persistence unit outside tenant routing ({@link
+   * NamedPersistenceUnitConfiguration}): {@code @Named("<name>") JpaRepositoryContext}, over that
+   * unit's transaction-bound entity manager. Secondary and of the lowest precedence, so an
+   * unqualified injection point still receives the default (tenant) unit's context above, or the
+   * application's own; Micronaut would otherwise prefer the one context that is not secondary.
+   */
+  @EachBean(NamedPersistenceUnitConfiguration.class)
+  @Secondary
+  @Order(Ordered.LOWEST_PRECEDENCE)
+  JpaRepositoryContext namedRepositoryContext(
+      NamedPersistenceUnitConfiguration unit, BeanLocator beans) {
+    if (!unit.isEnabled()) {
+      throw new DisabledBeanException(
+          "Persistence unit " + unit.getName() + " is not declared outside tenant routing");
+    }
+    return new JpaRepositoryContext(
+        beans.getBean(EntityManager.class, Qualifiers.byName(unit.getName())));
   }
 
   @Singleton
@@ -156,11 +185,25 @@ public class ForwardMeasureJpaFactory {
     return new MicronautSchemaConnectionProvider(registry, resolver, functionalSchema, dataSource);
   }
 
+  /**
+   * Routes the tenant units to the tenants' databases: every unit Micronaut builds ({@code jpa.*})
+   * except the named units declared outside tenant routing ({@link
+   * NamedPersistenceUnitConfiguration}), which stay on their own datasource.
+   */
   @Singleton
   StandardServiceRegistryBuilderConfigurer tenantServiceConfigurer(
       CurrentTenantIdentifierResolver<String> tenantResolver,
-      MultiTenantConnectionProvider<String> connectionProvider) {
+      MultiTenantConnectionProvider<String> connectionProvider,
+      List<NamedPersistenceUnitConfiguration> namedUnits) {
+    Set<String> untenanted =
+        namedUnits.stream()
+            .filter(NamedPersistenceUnitConfiguration::isEnabled)
+            .map(NamedPersistenceUnitConfiguration::getName)
+            .collect(Collectors.toUnmodifiableSet());
     return (configuration, builder) -> {
+      if (untenanted.contains(configuration.getName())) {
+        return;
+      }
       builder.addService(MultiTenantConnectionProvider.class, connectionProvider);
       builder.applySetting(AvailableSettings.MULTI_TENANT_IDENTIFIER_RESOLVER, tenantResolver);
     };

@@ -16,6 +16,9 @@
  */
 package com.forwardmeasure.jpa.micronaut;
 
+import io.micronaut.context.BeanLocator;
+import io.micronaut.core.type.Argument;
+import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.transaction.TransactionDefinition;
 import io.micronaut.transaction.TransactionOperations;
 import io.micronaut.transaction.support.DefaultTransactionDefinition;
@@ -33,12 +36,46 @@ import org.hibernate.Session;
  * <p>Micronaut normally generates transactional AOP at compilation time. The shared service
  * implementations are deliberately compiled without a Micronaut dependency, so the adapter supplies
  * one interface proxy instead of duplicating every domain service in the Micronaut module.
+ *
+ * <p>A binding passes the bean locator it is given, and the proxy finds the host's Hibernate
+ * transaction manager itself: the default (tenant) unit's, or a named unit's ({@link
+ * NamedPersistenceUnitConfiguration}). No binding handles a Hibernate type.
  */
 public final class MicronautTransactionalServiceProxy {
 
+  @SuppressWarnings({"rawtypes", "unchecked"})
+  private static final Argument<TransactionOperations<Session>> SESSION_TRANSACTIONS =
+      (Argument) Argument.of(TransactionOperations.class, Session.class);
+
   private MicronautTransactionalServiceProxy() {}
 
-  /** Wrap a portable service interface with the injected framework transaction manager. */
+  /**
+   * Wrap a portable service interface with the default persistence unit's transaction manager, the
+   * one an unqualified {@code TransactionOperations<Session>} receives.
+   */
+  public static <S> S create(Class<S> serviceType, S target, BeanLocator beans) {
+    Objects.requireNonNull(beans, "beans");
+    return create(serviceType, target, beans.getBean(SESSION_TRANSACTIONS));
+  }
+
+  /**
+   * Wrap a portable service interface with the transaction manager of the named persistence unit
+   * {@code persistenceUnit} ({@code jpa.<name>} over {@code datasources.<name>}).
+   */
+  public static <S> S create(
+      Class<S> serviceType, S target, BeanLocator beans, String persistenceUnit) {
+    Objects.requireNonNull(beans, "beans");
+    Objects.requireNonNull(persistenceUnit, "persistenceUnit");
+    return create(
+        serviceType,
+        target,
+        beans.getBean(SESSION_TRANSACTIONS, Qualifiers.byName(persistenceUnit)));
+  }
+
+  /**
+   * Wrap a portable service interface with the injected framework transaction manager. Kept until
+   * every binding passes its bean locator instead.
+   */
   public static <S> S create(
       Class<S> serviceType, S target, TransactionOperations<Session> transactions) {
     Objects.requireNonNull(serviceType, "serviceType");
