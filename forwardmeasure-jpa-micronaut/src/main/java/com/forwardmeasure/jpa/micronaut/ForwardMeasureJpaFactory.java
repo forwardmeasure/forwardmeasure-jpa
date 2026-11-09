@@ -50,7 +50,6 @@ import io.micronaut.core.annotation.Order;
 import io.micronaut.core.order.Ordered;
 import io.micronaut.data.connection.jdbc.advice.DelegatingDataSource;
 import io.micronaut.inject.qualifiers.Qualifiers;
-import io.micronaut.transaction.TransactionOperations;
 import jakarta.inject.Singleton;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
@@ -61,7 +60,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
-import org.hibernate.Session;
 import org.hibernate.cfg.AvailableSettings;
 import org.hibernate.context.spi.CurrentTenantIdentifierResolver;
 import org.hibernate.engine.jdbc.connections.spi.MultiTenantConnectionProvider;
@@ -218,10 +216,9 @@ public class ForwardMeasureJpaFactory {
 
   @Singleton
   @Secondary
-  ActorService actorService(
-      ActorRepository repository, TransactionOperations<Session> transactions) {
+  ActorService actorService(ActorRepository repository, BeanLocator beans) {
     return MicronautTransactionalServiceProxy.create(
-        ActorService.class, new ActorServiceImpl(repository), transactions);
+        ActorService.class, new ActorServiceImpl(repository), beans);
   }
 
   @Singleton
@@ -233,10 +230,9 @@ public class ForwardMeasureJpaFactory {
 
   @Singleton
   @Secondary
-  SystemLockService systemLockService(
-      SystemLockRepository repository, TransactionOperations<Session> transactions) {
+  SystemLockService systemLockService(SystemLockRepository repository, BeanLocator beans) {
     return MicronautTransactionalServiceProxy.create(
-        SystemLockService.class, new SystemLockServiceImpl(repository), transactions);
+        SystemLockService.class, new SystemLockServiceImpl(repository), beans);
   }
 
   @Singleton
@@ -248,10 +244,9 @@ public class ForwardMeasureJpaFactory {
 
   @Singleton
   @Secondary
-  AsyncTaskService asyncTaskService(
-      AsyncTaskRepository repository, TransactionOperations<Session> transactions) {
+  AsyncTaskService asyncTaskService(AsyncTaskRepository repository, BeanLocator beans) {
     return MicronautTransactionalServiceProxy.create(
-        AsyncTaskService.class, new AsyncTaskServiceImpl(repository), transactions);
+        AsyncTaskService.class, new AsyncTaskServiceImpl(repository), beans);
   }
 
   @Singleton

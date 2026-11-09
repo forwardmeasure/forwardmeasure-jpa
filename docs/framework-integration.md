@@ -101,8 +101,8 @@ OrderService orderService(JpaRepositoryContext context, BeanLocator beans) {
 ```
 
 `create(type, service, beans, "<name>")` uses a named unit's transaction
-manager instead. The older `create(type, service, TransactionOperations<Session>)`
-remains until every binding has moved.
+manager instead. There is no overload that takes a transaction manager: every
+binding, and this adapter's own common services, pass the bean locator.
 
 Direct repository work requires an active transaction; application entry
 points normally use the service boundary. Lock acquisition requires an

@@ -55,7 +55,7 @@ public final class MicronautTransactionalServiceProxy {
    */
   public static <S> S create(Class<S> serviceType, S target, BeanLocator beans) {
     Objects.requireNonNull(beans, "beans");
-    return create(serviceType, target, beans.getBean(SESSION_TRANSACTIONS));
+    return wrap(serviceType, target, beans.getBean(SESSION_TRANSACTIONS));
   }
 
   /**
@@ -66,17 +66,13 @@ public final class MicronautTransactionalServiceProxy {
       Class<S> serviceType, S target, BeanLocator beans, String persistenceUnit) {
     Objects.requireNonNull(beans, "beans");
     Objects.requireNonNull(persistenceUnit, "persistenceUnit");
-    return create(
+    return wrap(
         serviceType,
         target,
         beans.getBean(SESSION_TRANSACTIONS, Qualifiers.byName(persistenceUnit)));
   }
 
-  /**
-   * Wrap a portable service interface with the injected framework transaction manager. Kept until
-   * every binding passes its bean locator instead.
-   */
-  public static <S> S create(
+  private static <S> S wrap(
       Class<S> serviceType, S target, TransactionOperations<Session> transactions) {
     Objects.requireNonNull(serviceType, "serviceType");
     Objects.requireNonNull(target, "target");
