@@ -21,6 +21,8 @@ import io.micronaut.core.type.Argument;
 import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.transaction.TransactionDefinition;
 import io.micronaut.transaction.TransactionOperations;
+import io.micronaut.transaction.TransactionStatus;
+import io.micronaut.transaction.exceptions.IllegalTransactionStateException;
 import io.micronaut.transaction.support.DefaultTransactionDefinition;
 import jakarta.transaction.Transactional;
 import java.lang.reflect.InvocationTargetException;
@@ -40,6 +42,15 @@ import org.hibernate.Session;
  * <p>A binding passes the bean locator it is given, and the proxy finds the host's Hibernate
  * transaction manager itself: the default (tenant) unit's, or a named unit's ({@link
  * NamedPersistenceUnitConfiguration}). No binding handles a Hibernate type.
+ *
+ * <p>Jakarta semantics, not Micronaut's, decide whether a transaction is active. Micronaut runs
+ * {@code NEVER}, {@code SUPPORTS} and {@code NOT_SUPPORTED} work under a "no transaction" status,
+ * and a {@code REQUIRED} or {@code MANDATORY} call nested in it joins that status instead of
+ * beginning a transaction (or failing), so the nested work would run with no transaction at all.
+ * The proxy therefore asks whether the current session is actually joined to a transaction, and
+ * maps each {@link Transactional.TxType} onto Micronaut accordingly: work that needs no transaction
+ * and finds none runs as it is, without a status; {@code REQUIRED} with none begins one ({@code
+ * REQUIRES_NEW}); {@code MANDATORY} with none fails.
  */
 public final class MicronautTransactionalServiceProxy {
 
@@ -120,13 +131,47 @@ public final class MicronautTransactionalServiceProxy {
       return invokeTarget(target, targetMethod, arguments);
     }
 
-    DefaultTransactionDefinition definition =
-        new DefaultTransactionDefinition(
-            TransactionDefinition.Propagation.valueOf(transactional.value().name()));
+    boolean active = inTransaction(transactions);
+    TransactionDefinition.Propagation propagation =
+        switch (transactional.value()) {
+          case REQUIRED ->
+              active
+                  ? TransactionDefinition.Propagation.REQUIRED
+                  : TransactionDefinition.Propagation.REQUIRES_NEW;
+          case REQUIRES_NEW -> TransactionDefinition.Propagation.REQUIRES_NEW;
+          case MANDATORY -> {
+            if (!active) {
+              throw new IllegalTransactionStateException(
+                  "No existing transaction found for transaction marked with propagation"
+                      + " 'mandatory': "
+                      + targetMethod);
+            }
+            yield TransactionDefinition.Propagation.MANDATORY;
+          }
+          case SUPPORTS -> active ? TransactionDefinition.Propagation.SUPPORTS : null;
+          case NOT_SUPPORTED -> active ? TransactionDefinition.Propagation.NOT_SUPPORTED : null;
+          case NEVER -> active ? TransactionDefinition.Propagation.NEVER : null;
+        };
+    if (propagation == null) {
+      return invokeTarget(target, targetMethod, arguments);
+    }
+    DefaultTransactionDefinition definition = new DefaultTransactionDefinition(propagation);
     definition.setRollbackOn(Arrays.asList(transactional.rollbackOn()));
     definition.setDontRollbackOn(Arrays.asList(transactional.dontRollbackOn()));
     return transactions.execute(
         definition, status -> invokeTarget(target, targetMethod, arguments));
+  }
+
+  /**
+   * Whether this unit's current session is joined to a transaction: Micronaut's current status may
+   * be a "no transaction" one, which a nested call must not mistake for a transaction.
+   */
+  private static boolean inTransaction(TransactionOperations<Session> transactions) {
+    return transactions
+        .findTransactionStatus()
+        .map(TransactionStatus::getConnection)
+        .map(Session::isJoinedToTransaction)
+        .orElse(false);
   }
 
   private static Object invokeTarget(Object target, Method method, Object[] arguments)

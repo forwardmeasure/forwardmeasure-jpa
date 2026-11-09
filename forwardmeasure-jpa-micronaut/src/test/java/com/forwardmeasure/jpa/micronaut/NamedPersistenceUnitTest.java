@@ -166,6 +166,10 @@ class NamedPersistenceUnitTest {
             TransactionOperations.class.getClassLoader(),
             new Class<?>[] {TransactionOperations.class},
             (proxy, method, arguments) -> {
+              // No transaction is active when each service is called: the proxy asks first.
+              if (method.getName().equals("findTransactionStatus")) {
+                return java.util.Optional.empty();
+              }
               if (!method.getName().equals("execute")) {
                 throw new UnsupportedOperationException(method.getName());
               }
