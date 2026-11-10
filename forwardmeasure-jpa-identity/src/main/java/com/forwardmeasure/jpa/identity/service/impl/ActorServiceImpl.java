@@ -16,14 +16,18 @@
  */
 package com.forwardmeasure.jpa.identity.service.impl;
 
+import com.forwardmeasure.jpa.core.query.Page;
 import com.forwardmeasure.jpa.core.service.impl.AbstractBaseServiceImpl;
 import com.forwardmeasure.jpa.identity.entity.Actor;
+import com.forwardmeasure.jpa.identity.entity.ActorDids;
 import com.forwardmeasure.jpa.identity.entity.IdentityType;
 import com.forwardmeasure.jpa.identity.repository.ActorRepository;
 import com.forwardmeasure.jpa.identity.service.ActorService;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
+import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -35,6 +39,50 @@ public class ActorServiceImpl extends AbstractBaseServiceImpl<Actor, Long, Actor
   @Inject
   public ActorServiceImpl(ActorRepository repository) {
     super(repository);
+  }
+
+  @Override
+  public Actor create(
+      String identityProvider,
+      String subjectIdentifier,
+      IdentityType type,
+      String email,
+      String displayName) {
+    Actor actor =
+        Actor.builder()
+            .identityProvider(Objects.requireNonNull(identityProvider, "identityProvider"))
+            .subjectIdentifier(Objects.requireNonNull(subjectIdentifier, "subjectIdentifier"))
+            .type(Objects.requireNonNull(type, "type"))
+            .email(email)
+            .displayName(Actor.normalizeDisplayName(displayName))
+            .build();
+    repository().persistAndFlush(actor);
+    return actor;
+  }
+
+  @Override
+  public Optional<Actor> updateDisplayName(
+      String identityProvider, String subjectIdentifier, String displayName) {
+    String name = Actor.normalizeDisplayName(displayName);
+    Optional<Actor> actor = repository().findByIdentity(identityProvider, subjectIdentifier);
+    actor.ifPresent(
+        found -> {
+          if (!Objects.equals(found.getDisplayName(), name)) {
+            found.setDisplayName(name);
+            repository().flush();
+          }
+        });
+    return actor;
+  }
+
+  @Override
+  public List<Actor> findByIdentities(Collection<ActorDids.ActorIdentity> identities) {
+    return repository().findByIdentities(identities);
+  }
+
+  @Override
+  public Page<Actor> findPeopleByNamePrefix(String namePrefix, int offset, int limit) {
+    return repository().findPeopleByNamePrefix(namePrefix, offset, limit);
   }
 
   @Override

@@ -19,6 +19,7 @@ package com.forwardmeasure.jpa.identity.entity;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -50,6 +51,34 @@ class ActorTest {
     actor.initializeIdentity();
 
     assertEquals(identity, actor.getUuid());
+  }
+
+  @Test
+  void actorCarriesItsDisplayName() {
+    Actor actor =
+        Actor.builder()
+            .subjectIdentifier("actor-subject")
+            .type(IdentityType.HUMAN)
+            .displayName("Ada Lovelace")
+            .build();
+    assertEquals("Ada Lovelace", actor.getDisplayName());
+
+    actor.setDisplayName("Ada King");
+    assertEquals("Ada King", actor.getDisplayName());
+  }
+
+  @Test
+  void normalizesADisplayNameAndRefusesOneTooLongForItsColumn() {
+    assertEquals("Ada Lovelace", Actor.normalizeDisplayName("  Ada Lovelace \n"));
+    assertNull(Actor.normalizeDisplayName(null));
+    assertNull(Actor.normalizeDisplayName(" \t "));
+    String longest = "a".repeat(Actor.DISPLAY_NAME_MAX_LENGTH);
+    assertEquals(longest, Actor.normalizeDisplayName(" " + longest + " "));
+    IllegalArgumentException tooLong =
+        assertThrows(
+            IllegalArgumentException.class, () -> Actor.normalizeDisplayName(longest + "a"));
+    assertEquals(
+        "An actor's display name is at most 512 characters, not 513", tooLong.getMessage());
   }
 
   @Test

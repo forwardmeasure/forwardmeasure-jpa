@@ -16,15 +16,50 @@
  */
 package com.forwardmeasure.jpa.identity.service;
 
+import com.forwardmeasure.jpa.core.query.Page;
 import com.forwardmeasure.jpa.core.service.AbstractBaseService;
 import com.forwardmeasure.jpa.identity.entity.Actor;
+import com.forwardmeasure.jpa.identity.entity.ActorDids;
 import com.forwardmeasure.jpa.identity.entity.IdentityType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 /** Application-facing actor identity persistence operations. */
 public interface ActorService extends AbstractBaseService<Actor, Long> {
+
+  /**
+   * Creates and persists an enabled actor with its display name ({@link
+   * Actor#normalizeDisplayName}: stripped, {@code null} when blank).
+   *
+   * @throws IllegalArgumentException when the display name is longer than {@link
+   *     Actor#DISPLAY_NAME_MAX_LENGTH}
+   */
+  Actor create(
+      String identityProvider,
+      String subjectIdentifier,
+      IdentityType type,
+      String email,
+      String displayName);
+
+  /**
+   * Sets the display name ({@link Actor#normalizeDisplayName}) of the actor with this identity.
+   *
+   * @return the actor, or empty when no actor has this identity
+   * @throws IllegalArgumentException when the display name is longer than {@link
+   *     Actor#DISPLAY_NAME_MAX_LENGTH}
+   */
+  Optional<Actor> updateDisplayName(
+      String identityProvider, String subjectIdentifier, String displayName);
+
+  /** See {@link com.forwardmeasure.jpa.identity.repository.ActorRepository#findByIdentities}. */
+  List<Actor> findByIdentities(Collection<ActorDids.ActorIdentity> identities);
+
+  /**
+   * See {@link com.forwardmeasure.jpa.identity.repository.ActorRepository#findPeopleByNamePrefix}.
+   */
+  Page<Actor> findPeopleByNamePrefix(String namePrefix, int offset, int limit);
 
   Optional<Actor> findByUuid(UUID uuid);
 

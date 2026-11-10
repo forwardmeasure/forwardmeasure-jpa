@@ -16,23 +16,45 @@
  */
 package com.forwardmeasure.jpa.identity.repository;
 
+import com.forwardmeasure.jpa.core.query.Page;
+import com.forwardmeasure.jpa.core.query.PageRequest;
+import com.forwardmeasure.jpa.core.query.SortDirection;
+import com.forwardmeasure.jpa.core.query.SortOrder;
 import com.forwardmeasure.jpa.core.repository.AbstractBaseRepository;
 import com.forwardmeasure.jpa.identity.entity.Actor;
+import com.forwardmeasure.jpa.identity.entity.ActorDids;
 import com.forwardmeasure.jpa.identity.entity.Actor_;
 import com.forwardmeasure.jpa.identity.entity.IdentityType;
 import jakarta.inject.Singleton;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.UUID;
 
 /** Standard-JPA repository for actor identities. */
 @Singleton
 public class ActorRepository extends AbstractBaseRepository<Actor, Long> {
+
+  /** The escape character of the name-prefix LIKE patterns. */
+  private static final char LIKE_ESCAPE = '\\';
+
+  /** People are listed by name, and by id among people of the same name, so pages are stable. */
+  private static final List<SortOrder> BY_NAME =
+      List.of(
+          new SortOrder(Actor_.DISPLAY_NAME, SortDirection.ASCENDING),
+          new SortOrder(Actor_.ID, SortDirection.ASCENDING));
 
   public Optional<Actor> findByUuid(UUID uuid) {
     Objects.requireNonNull(uuid, "uuid");
@@ -66,6 +88,65 @@ public class ActorRepository extends AbstractBaseRepository<Actor, Long> {
     return entityManager().createQuery(query).setMaxResults(1).getResultList().stream().findFirst();
   }
 
+  /**
+   * The actors with any of {@code identities}, read in one query whatever their number; an identity
+   * with no actor is absent from the result, and the result is in no particular order.
+   */
+  public List<Actor> findByIdentities(Collection<ActorDids.ActorIdentity> identities) {
+    Objects.requireNonNull(identities, "identities");
+    Map<String, Set<String>> subjectsByProvider = new TreeMap<>();
+    for (ActorDids.ActorIdentity identity : identities) {
+      Objects.requireNonNull(identity, "identity");
+      subjectsByProvider
+          .computeIfAbsent(identity.identityProvider(), provider -> new TreeSet<>())
+          .add(identity.subjectIdentifier());
+    }
+    if (subjectsByProvider.isEmpty()) {
+      return List.of();
+    }
+    CriteriaBuilder builder = criteriaBuilder();
+    CriteriaQuery<Actor> query = builder.createQuery(Actor.class);
+    Root<Actor> actor = query.from(Actor.class);
+    List<Predicate> byProvider = new ArrayList<>();
+    subjectsByProvider.forEach(
+        (provider, subjects) ->
+            byProvider.add(
+                builder.and(
+                    builder.equal(actor.get(Actor_.identityProvider), provider),
+                    actor.get(Actor_.subjectIdentifier).in(subjects))));
+    query.select(actor).where(builder.or(byProvider.toArray(Predicate[]::new)));
+    return List.copyOf(entityManager().createQuery(query).getResultList());
+  }
+
+  /**
+   * One page of the tenant's people - {@link IdentityType#HUMAN} actors with a display name,
+   * whether or not their tenant access was removed - whose display name has a word that begins with
+   * {@code namePrefix}, ignoring case: "lov" finds "Ada Lovelace". A {@code null} or blank prefix
+   * finds every person. Ordered by display name, then id.
+   *
+   * @param offset how many matching people to skip
+   * @param limit at most this many people (1 to {@link PageRequest#MAXIMUM_LIMIT})
+   */
+  public Page<Actor> findPeopleByNamePrefix(String namePrefix, int offset, int limit) {
+    String prefix = namePrefix == null ? "" : namePrefix.strip().toLowerCase(Locale.ROOT);
+    return page(
+        new PageRequest(offset, limit, BY_NAME),
+        (actor, query, builder) -> {
+          List<Predicate> predicates = new ArrayList<>();
+          predicates.add(builder.equal(actor.get(Actor_.type), IdentityType.HUMAN));
+          predicates.add(builder.isNotNull(actor.get(Actor_.displayName)));
+          if (!prefix.isEmpty()) {
+            Expression<String> name = builder.lower(actor.get(Actor_.displayName));
+            String literal = escapeLike(prefix);
+            predicates.add(
+                builder.or(
+                    builder.like(name, literal + "%", LIKE_ESCAPE),
+                    builder.like(name, "% " + literal + "%", LIKE_ESCAPE)));
+          }
+          return builder.and(predicates.toArray(Predicate[]::new));
+        });
+  }
+
   public List<Actor> findByEmail(String email) {
     return findBy(Actor_.email, Objects.requireNonNull(email, "email"));
   }
@@ -91,6 +172,18 @@ public class ActorRepository extends AbstractBaseRepository<Actor, Long> {
     Root<Actor> actor = query.from(Actor.class);
     query.select(actor).where(builder.equal(actor.get(attribute), value));
     return List.copyOf(entityManager().createQuery(query).getResultList());
+  }
+
+  /** {@code value} matched literally inside a LIKE pattern: its wildcards and escapes escaped. */
+  private static String escapeLike(String value) {
+    StringBuilder escaped = new StringBuilder(value.length());
+    for (char character : value.toCharArray()) {
+      if (character == LIKE_ESCAPE || character == '%' || character == '_') {
+        escaped.append(LIKE_ESCAPE);
+      }
+      escaped.append(character);
+    }
+    return escaped.toString();
   }
 
   private static Predicate identityPredicate(

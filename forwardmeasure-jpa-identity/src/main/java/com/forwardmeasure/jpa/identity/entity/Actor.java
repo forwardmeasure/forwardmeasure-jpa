@@ -30,6 +30,7 @@ import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -67,6 +68,9 @@ public class Actor extends AbstractBaseEntity<Long> {
 
   private static final long serialVersionUID = 1L;
 
+  /** The maximum length of an actor's display name: the {@code display_name} column's. */
+  public static final int DISPLAY_NAME_MAX_LENGTH = 512;
+
   @Id
   @GeneratedValue(generator = "actor_id_generator", strategy = GenerationType.SEQUENCE)
   @Column(name = "id")
@@ -88,6 +92,15 @@ public class Actor extends AbstractBaseEntity<Long> {
   @Column(name = "email")
   private String email;
 
+  /**
+   * The actor's name as people read it - a person's name, a runtime component's configured name -
+   * set when the actor is provisioned and kept current by tenant-access reconciliation; {@code
+   * null} until provisioning has named it.
+   */
+  @Size(max = DISPLAY_NAME_MAX_LENGTH)
+  @Column(name = "display_name", length = DISPLAY_NAME_MAX_LENGTH)
+  private String displayName;
+
   @NotNull
   @Column(name = "identity_provider", nullable = false)
   private String identityProvider;
@@ -95,6 +108,27 @@ public class Actor extends AbstractBaseEntity<Long> {
   /** Set when the actor's tenant access is removed; an actor is disabled, never deleted. */
   @Column(name = "disabled_at")
   private OffsetDateTime disabledAt;
+
+  /**
+   * {@code name} as an actor's display name: stripped of surrounding whitespace, and {@code null}
+   * when it is {@code null} or blank (an actor with no name yet).
+   *
+   * @throws IllegalArgumentException when it is longer than {@link #DISPLAY_NAME_MAX_LENGTH}
+   */
+  public static String normalizeDisplayName(String name) {
+    if (name == null || name.isBlank()) {
+      return null;
+    }
+    String stripped = name.strip();
+    if (stripped.length() > DISPLAY_NAME_MAX_LENGTH) {
+      throw new IllegalArgumentException(
+          "An actor's display name is at most "
+              + DISPLAY_NAME_MAX_LENGTH
+              + " characters, not "
+              + stripped.length());
+    }
+    return stripped;
+  }
 
   /** Whether this actor may act: provisioned and not disabled. */
   public boolean isEnabled() {

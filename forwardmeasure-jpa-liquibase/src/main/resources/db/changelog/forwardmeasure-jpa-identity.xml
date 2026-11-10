@@ -24,6 +24,8 @@
     An actor is provisioned deliberately when tenant access is granted, and disabled (disabled_at
     set), never deleted, when that access is removed - so every record that references it keeps a
     valid owner. identity_provider is required: an actor is identified by (provider, subject).
+    display_name is what every product shows for the actor, so none asks the identity provider for
+    a name when it answers a read.
 -->
 <databaseChangeLog
     xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
@@ -62,6 +64,11 @@
                 <constraints nullable="false" />
             </column>
             <column name="email" type="VARCHAR(255)" />
+            <!-- The person's or service's name as people read it: a person's first and last name
+                 from the identity provider (its username when it holds no name), a runtime
+                 component's configured name. Set when the actor is provisioned and kept current by
+                 the reconciliation; null until provisioning has named it. -->
+            <column name="display_name" type="VARCHAR(512)" />
             <column name="disabled_at" type="TIMESTAMP WITH TIME ZONE" />
         </createTable>
 

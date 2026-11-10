@@ -21,12 +21,16 @@ import com.forwardmeasure.jpa.contract.entity.ContractOwnedEntity_;
 import com.forwardmeasure.jpa.core.query.JpaSpecification;
 import com.forwardmeasure.jpa.core.query.PageRequest;
 import com.forwardmeasure.jpa.identity.entity.Actor;
+import com.forwardmeasure.jpa.identity.entity.ActorDids;
 import com.forwardmeasure.jpa.identity.entity.IdentityType;
 import com.forwardmeasure.jpa.identity.service.ActorService;
 import com.forwardmeasure.jpa.identity.service.OwnedEntityService;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** Shared service assertions executed by every supported framework. */
 public final class JpaServiceContract {
@@ -71,6 +75,7 @@ public final class JpaServiceContract {
         services.stream().anyMatch(found -> found.getId().equals(actor.getId()))
             && services.stream().allMatch(found -> found.getType() == IdentityType.SERVICE),
         "Actor service type lookup failed");
+    verifyDisplayNames(actors, run);
     require(owned.findByIdOptional(entity.getId()).isPresent(), "Owned service id lookup failed");
     require(owned.findByUuid(entity.getUuid()).isPresent(), "Owned service UUID lookup failed");
     require(
@@ -102,6 +107,86 @@ public final class JpaServiceContract {
 
     return new ContractResult(
         actor.getId(), actor.getUuid(), entity.getId(), entity.getUuid(), entity.getVersion());
+  }
+
+  /**
+   * An actor is created with its display name and renamed in place; the actors a response names are
+   * read in one lookup by identity; people are found by a word of their name, never a service.
+   */
+  private static void verifyDisplayNames(ActorService actors, String run) {
+    String provider = "service-contract-names-idp";
+    // The run's own word, so people found by it are only this run's (identity.actor is shared).
+    String word = "Run" + run.replace("-", "").substring(0, 12);
+    Actor ada =
+        actors.create(provider, "ada-" + run, IdentityType.HUMAN, null, "  Ada " + word + "  ");
+    Actor grace =
+        actors.create(provider, "grace-" + run, IdentityType.HUMAN, null, "Grace " + word);
+    Actor unnamed = actors.create(provider, "unnamed-" + run, IdentityType.HUMAN, null, " ");
+    Actor service =
+        actors.create(provider, "service-" + run, IdentityType.SERVICE, null, word + " Service");
+
+    require(ada.getId() != null, "Actor service create did not persist the actor");
+    require(
+        ("Ada " + word).equals(ada.getDisplayName()),
+        "Actor service create did not keep the stripped display name");
+    require(unnamed.getDisplayName() == null, "A blank display name was not stored as no name");
+    require(
+        actors
+            .findByIdentity(provider, "ada-" + run)
+            .map(Actor::getDisplayName)
+            .filter(("Ada " + word)::equals)
+            .isPresent(),
+        "Actor display name was not persisted");
+
+    Actor renamed =
+        actors
+            .updateDisplayName(provider, "ada-" + run, "Ada King " + word)
+            .orElseThrow(() -> new AssertionError("Actor service rename found no actor"));
+    require(
+        ("Ada King " + word).equals(renamed.getDisplayName()),
+        "Actor service rename did not change the display name");
+    require(
+        actors.updateDisplayName(provider, "nobody-" + run, "Nobody").isEmpty(),
+        "Actor service rename of an unknown identity found an actor");
+
+    List<Actor> named =
+        actors.findByIdentities(
+            List.of(
+                new ActorDids.ActorIdentity(provider, "ada-" + run),
+                new ActorDids.ActorIdentity(provider, "grace-" + run),
+                new ActorDids.ActorIdentity(provider, "ada-" + run),
+                new ActorDids.ActorIdentity(provider, "nobody-" + run)));
+    require(
+        named.size() == 2
+            && named.stream()
+                .map(Actor::getDisplayName)
+                .collect(Collectors.toSet())
+                .equals(Set.of("Ada King " + word, "Grace " + word)),
+        "Actor service identity batch lookup failed");
+    require(actors.findByIdentities(List.of()).isEmpty(), "An empty identity lookup found actors");
+
+    var people = actors.findPeopleByNamePrefix(word.toLowerCase(Locale.ROOT), 0, 10);
+    require(
+        people.totalItems() == 2
+            && people.items().stream()
+                .map(Actor::getId)
+                .toList()
+                .equals(List.of(ada.getId(), grace.getId())),
+        "People were not found by a word of their name, by name, without services or the unnamed");
+    var secondPage = actors.findPeopleByNamePrefix(word, 1, 1);
+    require(
+        secondPage.items().size() == 1 && secondPage.items().get(0).getId().equals(grace.getId()),
+        "People paging failed");
+    require(
+        actors.findPeopleByNamePrefix("King " + word, 0, 10).items().stream()
+                .anyMatch(found -> found.getId().equals(ada.getId()))
+            && actors.findPeopleByNamePrefix("ing " + word, 0, 10).items().stream()
+                .noneMatch(found -> found.getId().equals(ada.getId())),
+        "People were not found by the start of a word, or were found by its middle");
+    require(
+        actors.findPeopleByNamePrefix(word.substring(0, 4) + "%", 0, 10).items().isEmpty(),
+        "A LIKE wildcard in a name prefix was not matched literally");
+    require(service.getId() != null && unnamed.getId() != null, "Actor service create failed");
   }
 
   private static void require(boolean condition, String message) {

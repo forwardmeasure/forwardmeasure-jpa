@@ -128,6 +128,11 @@ class TenantIdentityMigratorTest {
             1,
             statement.executeUpdate(
                 "update identity.actor set disabled_at = current_timestamp where id = " + id));
+        // The reconciliation keeps each actor's display name current.
+        assertEquals(
+            1,
+            statement.executeUpdate(
+                "update identity.actor set display_name = 'Ada Lovelace' where id = " + id));
         assertThrows(
             SQLException.class,
             () -> statement.executeUpdate("delete from identity.actor where id = " + id));
