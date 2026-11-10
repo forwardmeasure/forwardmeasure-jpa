@@ -49,13 +49,15 @@ public final class TenantDatabaseResolver {
     return new TenantDatabaseResolver(Map.copyOf(resolutions));
   }
 
-  /** Rejects unregistered or inactive tenants, including tenants deactivated since a prior call. */
+  /**
+   * Rejects unregistered or inactive tenants, including tenants deactivated since a prior call,
+   * with {@link TenantInactiveException}.
+   */
   public TenantDatabase resolve(TenantId tenantId) {
     Objects.requireNonNull(tenantId, "tenantId");
     return (registry == null
             ? java.util.Optional.ofNullable(fixedResolutions.get(tenantId))
             : registry.resolve(tenantId))
-        .orElseThrow(
-            () -> new IllegalStateException("No active tenant registered for " + tenantId.value()));
+        .orElseThrow(() -> new TenantInactiveException(tenantId));
   }
 }
