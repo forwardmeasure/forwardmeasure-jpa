@@ -17,7 +17,12 @@
 package com.forwardmeasure.jpa.spring;
 
 import java.util.Objects;
+import org.aopalliance.intercept.MethodInterceptor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.orm.jpa.EntityManagerFactoryInfo;
+import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
@@ -35,6 +40,8 @@ import org.springframework.transaction.interceptor.TransactionInterceptor;
  */
 public final class SpringTransactionalServiceProxy {
 
+  private static final Logger LOG = LoggerFactory.getLogger(SpringTransactionalServiceProxy.class);
+
   private SpringTransactionalServiceProxy() {}
 
   /** Wrap a portable service interface with the given transaction manager. */
@@ -49,8 +56,53 @@ public final class SpringTransactionalServiceProxy {
     }
     var factory = new ProxyFactory(target);
     factory.setInterfaces(serviceType);
+    // The service's own failure reaches its caller and its handler as it is. Anything else failed
+    // in the transaction itself (begin, flush at commit, commit, or rollback), and is logged here
+    // with the unit, since no later handler knows it.
+    ThreadLocal<Throwable> workFailure = new ThreadLocal<>();
+    factory.addAdvice(
+        (MethodInterceptor)
+            invocation -> {
+              Throwable outer = workFailure.get();
+              workFailure.remove();
+              try {
+                return invocation.proceed();
+              } catch (Throwable failure) {
+                if (failure != workFailure.get()) {
+                  LOG.warn(
+                      "Transaction of {}.{} failed in persistence unit {}: {}",
+                      serviceType.getSimpleName(),
+                      invocation.getMethod().getName(),
+                      unitName(transactions),
+                      failure.toString());
+                }
+                throw failure;
+              } finally {
+                if (outer == null) workFailure.remove();
+                else workFailure.set(outer);
+              }
+            });
     factory.addAdvice(
         new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));
+    factory.addAdvice(
+        (MethodInterceptor)
+            invocation -> {
+              try {
+                return invocation.proceed();
+              } catch (Throwable failure) {
+                workFailure.set(failure);
+                throw failure;
+              }
+            });
     return serviceType.cast(factory.getProxy(serviceType.getClassLoader()));
+  }
+
+  private static String unitName(PlatformTransactionManager transactions) {
+    if (transactions instanceof JpaTransactionManager jpa) {
+      if (jpa.getPersistenceUnitName() != null) return jpa.getPersistenceUnitName();
+      if (jpa.getEntityManagerFactory() instanceof EntityManagerFactoryInfo info
+          && info.getPersistenceUnitName() != null) return info.getPersistenceUnitName();
+    }
+    return "of " + transactions;
   }
 }

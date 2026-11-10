@@ -543,7 +543,8 @@ class AsyncTaskDetailedPostgreSqlTest {
                 new TaskStatusHandler(context.service(), new ObjectMapper());
             assertEquals(
                 new Result(7), handler.deserializeResult(task, Result.class).orElseThrow());
-            assertTrue(handler.deserializeResult(task, UUID.class).isEmpty());
+            assertThrows(
+                IllegalStateException.class, () -> handler.deserializeResult(task, UUID.class));
             assertTrue(handler.isCompleted(task));
             return null;
           });

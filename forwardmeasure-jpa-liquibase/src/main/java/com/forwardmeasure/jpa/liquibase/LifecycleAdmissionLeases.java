@@ -101,7 +101,11 @@ public final class LifecycleAdmissionLeases {
                   + " it");
         connection.commit();
       } catch (SQLException | RuntimeException failure) {
-        connection.rollback();
+        try {
+          connection.rollback();
+        } catch (SQLException rollbackFailure) {
+          failure.addSuppressed(rollbackFailure);
+        }
         throw failure;
       } finally {
         connection.setAutoCommit(true);

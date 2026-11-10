@@ -16,6 +16,7 @@
  */
 package com.forwardmeasure.jpa.quarkus;
 
+import com.forwardmeasure.jpa.datasource.TenantConnections;
 import com.forwardmeasure.jpa.datasource.TenantDataSourceRegistry;
 import com.forwardmeasure.jpa.liquibase.TenantDatabaseResolver;
 import com.forwardmeasure.jpa.tenancy.FunctionalSchema;
@@ -73,8 +74,20 @@ public class QuarkusTenantConnectionResolver implements TenantConnectionResolver
     }
     // Hibernate caches providers. Resolve lifecycle status when the cached provider acquires
     // each connection, not just when Hibernate first creates the provider.
-    TenantId trustedTenant = TenantId.parse(tenantId);
+    TenantId trustedTenant;
+    try {
+      trustedTenant = TenantId.parse(tenantId);
+    } catch (IllegalArgumentException failure) {
+      throw new IllegalArgumentException(
+          "Hibernate asked the "
+              + functionalSchema
+              + " tenant unit for a connection with tenant identifier '"
+              + tenantId
+              + "', which is not a tenant id",
+          failure);
+    }
     return new SchemaConnectionProvider(
+        tenantId,
         () -> {
           // The control-plane query must not enlist in the tenant database transaction.
           TenantDatabase database =
@@ -130,25 +143,22 @@ public class QuarkusTenantConnectionResolver implements TenantConnectionResolver
 
     private static final long serialVersionUID = 1L;
 
+    private final String tenantId;
     private final java.util.function.Supplier<DataSource> dataSource;
     private final FunctionalSchema schema;
 
     private SchemaConnectionProvider(
-        java.util.function.Supplier<DataSource> dataSource, FunctionalSchema schema) {
+        String tenantId,
+        java.util.function.Supplier<DataSource> dataSource,
+        FunctionalSchema schema) {
+      this.tenantId = tenantId;
       this.dataSource = dataSource;
       this.schema = schema;
     }
 
     @Override
     public Connection getConnection() throws SQLException {
-      Connection connection = dataSource.get().getConnection();
-      try {
-        connection.setSchema(schema.schemaName());
-        return connection;
-      } catch (SQLException exception) {
-        connection.close();
-        throw exception;
-      }
+      return TenantConnections.open(tenantId, schema, dataSource);
     }
 
     @Override

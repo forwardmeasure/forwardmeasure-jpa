@@ -132,7 +132,11 @@ public final class TenantIdentityMigrator {
         statement.execute(sql);
         connection.commit();
       } catch (SQLException failure) {
-        connection.rollback();
+        try {
+          connection.rollback();
+        } catch (SQLException rollbackFailure) {
+          failure.addSuppressed(rollbackFailure);
+        }
         throw failure;
       } finally {
         connection.setAutoCommit(autoCommit);

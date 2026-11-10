@@ -14,34 +14,76 @@ import jakarta.persistence.EntityManagerFactory;
 import java.util.Objects;
 import java.util.function.Function;
 import org.hibernate.SessionFactory;
+import org.hibernate.Transaction;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Independent tenant transactions for asynchronous repository work outside request transactions.
  */
 public final class JpaRepositoryTransactions {
+  private static final Logger LOG = LoggerFactory.getLogger(JpaRepositoryTransactions.class);
+
   private final SessionFactory sessions;
 
   public JpaRepositoryTransactions(EntityManagerFactory factory) {
     sessions = Objects.requireNonNull(factory, "factory").unwrap(SessionFactory.class);
   }
 
+  /**
+   * Runs {@code work} in its own transaction on tenant {@code tenantId}'s session of the tenant
+   * persistence unit. A failure is rethrown as it is, after a log line that names the tenant and
+   * whether the work, the commit, or the rollback failed.
+   */
   public <T> T execute(String tenantId, Function<JpaRepositoryContext, T> work) {
     Objects.requireNonNull(tenantId, "tenantId");
     Objects.requireNonNull(work, "work");
     try (var session = sessions.withOptions().tenantIdentifier((Object) tenantId).openSession()) {
-      var transaction = session.beginTransaction();
+      Transaction transaction;
       try {
-        T result = work.apply(new JpaRepositoryContext(session));
-        transaction.commit();
-        return result;
+        transaction = session.beginTransaction();
       } catch (RuntimeException | Error failure) {
-        try {
-          if (transaction.isActive()) transaction.rollback();
-        } catch (RuntimeException rollbackFailure) {
-          failure.addSuppressed(rollbackFailure);
-        }
+        LOG.warn(
+            "Could not begin tenant {}'s transaction in the tenant persistence unit: {}",
+            tenantId,
+            failure.toString());
         throw failure;
       }
+      T result;
+      try {
+        result = work.apply(new JpaRepositoryContext(session));
+      } catch (RuntimeException | Error failure) {
+        LOG.warn(
+            "Rolling back tenant {}'s transaction in the tenant persistence unit: the work failed"
+                + " with {}",
+            tenantId,
+            failure.toString());
+        rollback(tenantId, transaction, failure);
+        throw failure;
+      }
+      try {
+        transaction.commit();
+      } catch (RuntimeException | Error failure) {
+        LOG.warn(
+            "Could not commit tenant {}'s transaction in the tenant persistence unit: {}",
+            tenantId,
+            failure.toString());
+        rollback(tenantId, transaction, failure);
+        throw failure;
+      }
+      return result;
+    }
+  }
+
+  private static void rollback(String tenantId, Transaction transaction, Throwable failure) {
+    try {
+      if (transaction.isActive()) transaction.rollback();
+    } catch (RuntimeException rollbackFailure) {
+      LOG.error(
+          "Could not roll back tenant {}'s transaction in the tenant persistence unit",
+          tenantId,
+          rollbackFailure);
+      failure.addSuppressed(rollbackFailure);
     }
   }
 }

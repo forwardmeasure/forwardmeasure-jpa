@@ -44,12 +44,28 @@ public final class RegistryTenantDataSource implements DataSource {
 
   @Override
   public Connection getConnection() throws SQLException {
-    return current().getConnection();
+    try {
+      return current().getConnection();
+    } catch (SQLException failure) {
+      throw forTenant(failure);
+    }
   }
 
   @Override
   public Connection getConnection(String username, String password) throws SQLException {
-    return current().getConnection(username, password);
+    try {
+      return current().getConnection(username, password);
+    } catch (SQLException failure) {
+      throw forTenant(failure);
+    }
+  }
+
+  private SQLException forTenant(SQLException failure) {
+    return new SQLException(
+        "Could not open a connection for tenant " + tenant + ": " + failure.getMessage(),
+        failure.getSQLState(),
+        failure.getErrorCode(),
+        failure);
   }
 
   @Override

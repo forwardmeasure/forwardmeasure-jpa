@@ -16,10 +16,12 @@
  */
 package com.forwardmeasure.jpa.micronaut;
 
+import com.forwardmeasure.jpa.datasource.TenantConnections;
 import com.forwardmeasure.jpa.datasource.TenantDataSourceRegistry;
 import com.forwardmeasure.jpa.liquibase.TenantDatabaseResolver;
 import com.forwardmeasure.jpa.tenancy.FunctionalSchema;
 import com.forwardmeasure.jpa.tenancy.TenantDatabase;
+import com.forwardmeasure.jpa.tenancy.TenantScope;
 import com.forwardmeasure.platform.identifiers.TenantId;
 import io.micronaut.data.connection.jdbc.advice.DelegatingDataSource;
 import java.sql.Connection;
@@ -69,15 +71,19 @@ public final class MicronautSchemaConnectionProvider
 
   @Override
   public Connection getConnection(String tenantIdentifier) throws SQLException {
-    TenantDatabase database = resolver.resolve(TenantId.parse(tenantIdentifier));
-    Connection connection = registry.dataSourceFor(database).getConnection();
-    try {
-      connection.setSchema(schema.schemaName());
-      return connection;
-    } catch (SQLException exception) {
-      connection.close();
-      throw exception;
-    }
+    return TenantConnections.open(
+        tenantIdentifier,
+        schema,
+        () -> {
+          if (TenantScope.UNBOUND_IDENTIFIER.equals(tenantIdentifier)) {
+            throw new IllegalStateException(
+                "No tenant identity is bound to the current execution, so the "
+                    + schema
+                    + " tenant unit cannot open a connection");
+          }
+          TenantDatabase database = resolver.resolve(TenantId.parse(tenantIdentifier));
+          return registry.dataSourceFor(database);
+        });
   }
 
   @Override

@@ -44,6 +44,13 @@ public class QuarkusTenantResolver implements TenantResolver {
 
   @Override
   public String resolveTenantId() {
-    return tenantScope.currentRequired().toString();
+    return tenantScope
+        .current()
+        .orElseThrow(
+            () ->
+                new IllegalStateException(
+                    "No tenant identity is bound to the current execution, so the tenant"
+                        + " persistence unit cannot open a session"))
+        .toString();
   }
 }

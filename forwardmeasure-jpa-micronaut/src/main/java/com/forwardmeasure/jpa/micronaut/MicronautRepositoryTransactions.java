@@ -10,25 +10,67 @@
  */
 package com.forwardmeasure.jpa.micronaut;
 
+import com.forwardmeasure.jpa.tenancy.TenantScope;
 import io.micronaut.transaction.TransactionOperations;
+import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Supplier;
 import org.hibernate.Session;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Framework transaction adapter; consumers never handle Hibernate sessions. */
 @Singleton
 public final class MicronautRepositoryTransactions {
+  private static final Logger LOG = LoggerFactory.getLogger(MicronautRepositoryTransactions.class);
+
   private final TransactionOperations<Session> transactions;
+  private final Optional<TenantScope> tenants;
 
   public MicronautRepositoryTransactions(TransactionOperations<Session> transactions) {
     this.transactions = Objects.requireNonNull(transactions, "transactions");
+    this.tenants = Optional.empty();
+  }
+
+  /** The tenant scope only names the tenant when a transaction itself fails. */
+  @Inject
+  public MicronautRepositoryTransactions(
+      TransactionOperations<Session> transactions, TenantScope tenants) {
+    this.transactions = Objects.requireNonNull(transactions, "transactions");
+    this.tenants = Optional.of(Objects.requireNonNull(tenants, "tenants"));
   }
 
   public <T> T execute(Supplier<T> work) {
     var definition =
         new io.micronaut.transaction.support.DefaultTransactionDefinition(
             io.micronaut.transaction.TransactionDefinition.Propagation.REQUIRES_NEW);
-    return transactions.execute(definition, status -> work.get());
+    RuntimeException[] workFailure = new RuntimeException[1];
+    try {
+      return transactions.execute(
+          definition,
+          status -> {
+            try {
+              return work.get();
+            } catch (RuntimeException failure) {
+              workFailure[0] = failure;
+              throw failure;
+            }
+          });
+    } catch (RuntimeException failure) {
+      // The work's own failure reaches the caller as it is; anything else failed in the
+      // transaction itself (begin, flush at commit, commit, or rollback).
+      if (failure != workFailure[0]) {
+        LOG.warn(
+            "A new transaction in the tenant persistence unit ({}) failed: {}",
+            tenants
+                .flatMap(TenantScope::current)
+                .map(tenant -> "tenant " + tenant)
+                .orElse("no tenant bound"),
+            failure.toString());
+      }
+      throw failure;
+    }
   }
 }

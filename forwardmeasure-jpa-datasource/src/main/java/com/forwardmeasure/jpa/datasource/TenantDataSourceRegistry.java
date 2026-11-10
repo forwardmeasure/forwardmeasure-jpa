@@ -89,7 +89,7 @@ public final class TenantDataSourceRegistry implements AutoCloseable {
               });
       long sweepMillis = Math.max(template.idleEvictionTimeout().toMillis() / 4, 1000L);
       evictionScheduler.scheduleWithFixedDelay(
-          this::evictIdle, sweepMillis, sweepMillis, TimeUnit.MILLISECONDS);
+          this::evictIdleOnSchedule, sweepMillis, sweepMillis, TimeUnit.MILLISECONDS);
     } else {
       this.evictionScheduler = null;
     }
@@ -134,6 +134,20 @@ public final class TenantDataSourceRegistry implements AutoCloseable {
   }
 
   /**
+   * A failed sweep must not end the schedule: an executor drops every later run of a task that
+   * throws. The failure is logged, and the next sweep runs at its usual time.
+   */
+  private void evictIdleOnSchedule() {
+    try {
+      evictIdle();
+    } catch (RuntimeException failure) {
+      LOG.error(
+          "Idle tenant connection pool sweep failed; the next sweep retries in its usual interval",
+          failure);
+    }
+  }
+
+  /**
    * Closes and removes every pool idle past {@link TenantDataSourceTemplate#idleEvictionTimeout()}.
    */
   public void evictIdle() {
@@ -153,7 +167,7 @@ public final class TenantDataSourceRegistry implements AutoCloseable {
                 LOG.info(
                     "Evicting idle tenant connection pool for database {}",
                     candidate.getKey().value());
-                close(candidate.getValue().dataSource);
+                close(candidate.getKey(), candidate.getValue().dataSource);
               }
               return idle;
             });
@@ -170,16 +184,20 @@ public final class TenantDataSourceRegistry implements AutoCloseable {
     if (evictionScheduler != null) {
       evictionScheduler.shutdownNow();
     }
-    pools.values().forEach(entry -> close(entry.dataSource));
+    pools.forEach((database, entry) -> close(database, entry.dataSource));
     pools.clear();
   }
 
-  private static void close(DataSource dataSource) {
+  private static void close(TenantDatabase database, DataSource dataSource) {
     if (dataSource instanceof AutoCloseable closeable) {
       try {
         closeable.close();
       } catch (Exception failure) {
-        LOG.warn("Failed to close a tenant connection pool", failure);
+        LOG.warn(
+            "Failed to close the tenant connection pool for database {}; it is dropped from the"
+                + " registry and its connections are left to the server to reclaim",
+            database.value(),
+            failure);
       }
     }
   }

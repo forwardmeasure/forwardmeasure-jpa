@@ -16,6 +16,7 @@
  */
 package com.forwardmeasure.jpa.micronaut;
 
+import com.forwardmeasure.jpa.tenancy.TenantScope;
 import io.micronaut.context.BeanLocator;
 import io.micronaut.core.type.Argument;
 import io.micronaut.inject.qualifiers.Qualifiers;
@@ -30,7 +31,10 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.function.Supplier;
 import org.hibernate.Session;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Applies Jakarta Transaction semantics to precompiled portable services.
@@ -54,6 +58,9 @@ import org.hibernate.Session;
  */
 public final class MicronautTransactionalServiceProxy {
 
+  private static final Logger LOG =
+      LoggerFactory.getLogger(MicronautTransactionalServiceProxy.class);
+
   @SuppressWarnings({"rawtypes", "unchecked"})
   private static final Argument<TransactionOperations<Session>> SESSION_TRANSACTIONS =
       (Argument) Argument.of(TransactionOperations.class, Session.class);
@@ -66,7 +73,12 @@ public final class MicronautTransactionalServiceProxy {
    */
   public static <S> S create(Class<S> serviceType, S target, BeanLocator beans) {
     Objects.requireNonNull(beans, "beans");
-    return wrap(serviceType, target, beans.getBean(SESSION_TRANSACTIONS));
+    return wrap(
+        serviceType,
+        target,
+        beans.getBean(SESSION_TRANSACTIONS),
+        "the tenant persistence unit",
+        () -> currentTenant(beans));
   }
 
   /**
@@ -80,11 +92,33 @@ public final class MicronautTransactionalServiceProxy {
     return wrap(
         serviceType,
         target,
-        beans.getBean(SESSION_TRANSACTIONS, Qualifiers.byName(persistenceUnit)));
+        beans.getBean(SESSION_TRANSACTIONS, Qualifiers.byName(persistenceUnit)),
+        "persistence unit " + persistenceUnit,
+        () -> "outside tenant routing");
+  }
+
+  /**
+   * Names the bound tenant for a failure message. Describing a failure must never replace it, so a
+   * lookup that fails says so instead.
+   */
+  private static String currentTenant(BeanLocator beans) {
+    try {
+      return beans
+          .findBean(TenantScope.class)
+          .flatMap(TenantScope::current)
+          .map(tenant -> "tenant " + tenant)
+          .orElse("no tenant bound");
+    } catch (RuntimeException failure) {
+      return "tenant unknown: " + failure;
+    }
   }
 
   private static <S> S wrap(
-      Class<S> serviceType, S target, TransactionOperations<Session> transactions) {
+      Class<S> serviceType,
+      S target,
+      TransactionOperations<Session> transactions,
+      String unit,
+      Supplier<String> tenant) {
     Objects.requireNonNull(serviceType, "serviceType");
     Objects.requireNonNull(target, "target");
     Objects.requireNonNull(transactions, "transactions");
@@ -100,7 +134,7 @@ public final class MicronautTransactionalServiceProxy {
             (instance, method, arguments) ->
                 method.getDeclaringClass() == Object.class
                     ? invokeObjectMethod(instance, serviceType, method, arguments)
-                    : invoke(target, method, arguments, transactions));
+                    : invoke(target, method, arguments, transactions, unit, tenant));
     return serviceType.cast(proxy);
   }
 
@@ -119,7 +153,9 @@ public final class MicronautTransactionalServiceProxy {
       Object target,
       Method serviceMethod,
       Object[] arguments,
-      TransactionOperations<Session> transactions)
+      TransactionOperations<Session> transactions,
+      String unit,
+      Supplier<String> tenant)
       throws Throwable {
     Method targetMethod =
         target.getClass().getMethod(serviceMethod.getName(), serviceMethod.getParameterTypes());
@@ -144,7 +180,12 @@ public final class MicronautTransactionalServiceProxy {
               throw new IllegalTransactionStateException(
                   "No existing transaction found for transaction marked with propagation"
                       + " 'mandatory': "
-                      + targetMethod);
+                      + targetMethod
+                      + " in "
+                      + unit
+                      + " ("
+                      + tenant.get()
+                      + ")");
             }
             yield TransactionDefinition.Propagation.MANDATORY;
           }
@@ -158,8 +199,33 @@ public final class MicronautTransactionalServiceProxy {
     DefaultTransactionDefinition definition = new DefaultTransactionDefinition(propagation);
     definition.setRollbackOn(Arrays.asList(transactional.rollbackOn()));
     definition.setDontRollbackOn(Arrays.asList(transactional.dontRollbackOn()));
-    return transactions.execute(
-        definition, status -> invokeTarget(target, targetMethod, arguments));
+    Throwable[] workFailure = new Throwable[1];
+    try {
+      return transactions.execute(
+          definition,
+          status -> {
+            try {
+              return invokeTarget(target, targetMethod, arguments);
+            } catch (Exception | Error failure) {
+              workFailure[0] = failure;
+              throw failure;
+            }
+          });
+    } catch (Throwable failure) {
+      // The service's own failure reaches its caller and its handler as it is. Anything else
+      // failed in the transaction itself (begin, flush at commit, commit, or rollback).
+      if (failure != workFailure[0]) {
+        LOG.warn(
+            "Transaction {} of {}.{} failed in {} ({}): {}",
+            propagation,
+            targetMethod.getDeclaringClass().getSimpleName(),
+            targetMethod.getName(),
+            unit,
+            tenant.get(),
+            failure.toString());
+      }
+      throw failure;
+    }
   }
 
   /**

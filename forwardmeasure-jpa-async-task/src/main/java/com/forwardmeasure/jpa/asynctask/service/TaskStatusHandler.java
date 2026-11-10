@@ -26,14 +26,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /** Framework-neutral status projection and typed-result helper. */
 @Singleton
 public class TaskStatusHandler {
-
-  private static final Logger LOGGER = LoggerFactory.getLogger(TaskStatusHandler.class);
 
   private final AsyncTaskService taskService;
 
@@ -95,12 +91,11 @@ public class TaskStatusHandler {
     try {
       return Optional.of(objectMapper.convertValue(payload, targetType));
     } catch (IllegalArgumentException failure) {
-      LOGGER.error(
-          "Failed to deserialize task {} result as {}",
-          task.getUuid(),
-          targetType.getName(),
+      // A stored result that cannot be read is a failure, not "no result": the caller must not
+      // report a completed task as having nothing to show.
+      throw new IllegalStateException(
+          "Task " + task.getUuid() + " has a result that cannot be read as " + targetType.getName(),
           failure);
-      return Optional.empty();
     }
   }
 
