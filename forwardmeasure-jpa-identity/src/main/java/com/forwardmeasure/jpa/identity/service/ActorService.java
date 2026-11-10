@@ -53,6 +53,36 @@ public interface ActorService extends AbstractBaseService<Actor, Long> {
   Optional<Actor> updateDisplayName(
       String identityProvider, String subjectIdentifier, String displayName);
 
+  /**
+   * Provisions the actor with this identity as tenant access grants it: creates it enabled when it
+   * does not exist; otherwise re-enables it if it was disabled and refreshes its email and display
+   * name ({@link Actor#normalizeDisplayName}) when they differ. Its type is set only when it is
+   * created. Idempotent.
+   *
+   * @return whether anything changed
+   */
+  boolean provision(
+      String identityProvider,
+      String subjectIdentifier,
+      IdentityType type,
+      String email,
+      String displayName);
+
+  /**
+   * Disables the enabled actor with this identity, never deleting it.
+   *
+   * @return whether an enabled actor was disabled
+   */
+  boolean disable(String identityProvider, String subjectIdentifier);
+
+  /**
+   * Disables every enabled actor of {@code identityProvider} whose subject is none of {@code
+   * subjects}, never deleting one.
+   *
+   * @return how many actors were disabled
+   */
+  int disableAllExcept(String identityProvider, Collection<String> subjects);
+
   /** See {@link com.forwardmeasure.jpa.identity.repository.ActorRepository#findByIdentities}. */
   List<Actor> findByIdentities(Collection<ActorDids.ActorIdentity> identities);
 

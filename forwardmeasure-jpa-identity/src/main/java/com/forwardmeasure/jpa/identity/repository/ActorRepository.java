@@ -147,6 +147,27 @@ public class ActorRepository extends AbstractBaseRepository<Actor, Long> {
         });
   }
 
+  /**
+   * The enabled actors of {@code identityProvider} whose subject is none of {@code subjects}: the
+   * actors a reconciliation disables because they are no longer members.
+   */
+  public List<Actor> findEnabledOfProviderExcept(
+      String identityProvider, Collection<String> subjects) {
+    Objects.requireNonNull(identityProvider, "identityProvider");
+    Set<String> kept = Set.copyOf(Objects.requireNonNull(subjects, "subjects"));
+    CriteriaBuilder builder = criteriaBuilder();
+    CriteriaQuery<Actor> query = builder.createQuery(Actor.class);
+    Root<Actor> actor = query.from(Actor.class);
+    List<Predicate> predicates = new ArrayList<>();
+    predicates.add(builder.equal(actor.get(Actor_.identityProvider), identityProvider));
+    predicates.add(builder.isNull(actor.get(Actor_.disabledAt)));
+    if (!kept.isEmpty()) {
+      predicates.add(builder.not(actor.get(Actor_.subjectIdentifier).in(kept)));
+    }
+    query.select(actor).where(predicates.toArray(Predicate[]::new));
+    return List.copyOf(entityManager().createQuery(query).getResultList());
+  }
+
   public List<Actor> findByEmail(String email) {
     return findBy(Actor_.email, Objects.requireNonNull(email, "email"));
   }

@@ -26,6 +26,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
@@ -109,6 +110,14 @@ public class Actor extends AbstractBaseEntity<Long> {
   @Column(name = "disabled_at")
   private OffsetDateTime disabledAt;
 
+  /** When the actor was provisioned. */
+  @Column(name = "created_at", nullable = false, updatable = false)
+  private OffsetDateTime createdAt;
+
+  /** When the actor last changed: provisioned, renamed, re-enabled or disabled. */
+  @Column(name = "updated_at", nullable = false)
+  private OffsetDateTime updatedAt;
+
   /**
    * {@code name} as an actor's display name: stripped of surrounding whitespace, and {@code null}
    * when it is {@code null} or blank (an actor with no name yet).
@@ -140,5 +149,17 @@ public class Actor extends AbstractBaseEntity<Long> {
     if (uuid == null) {
       uuid = UUID.randomUUID();
     }
+    OffsetDateTime now = OffsetDateTime.now();
+    if (createdAt == null) {
+      createdAt = now;
+    }
+    if (updatedAt == null) {
+      updatedAt = now;
+    }
+  }
+
+  @PreUpdate
+  protected void recordChange() {
+    updatedAt = OffsetDateTime.now();
   }
 }

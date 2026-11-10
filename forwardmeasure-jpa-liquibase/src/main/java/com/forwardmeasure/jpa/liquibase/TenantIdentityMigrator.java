@@ -102,8 +102,10 @@ public final class TenantIdentityMigrator {
   }
 
   /**
-   * Lets the tenant-access provisioning identity create and disable actors. It may not delete them:
-   * an actor whose access is removed is disabled, so every record it owns keeps its owner.
+   * Lets the tenant-access provisioning identity create, rename and disable actors, holding the
+   * actor-provisioning lock ({@link com.forwardmeasure.jpa.tenancy.IdentitySchema
+   * #ACTOR_PROVISIONING_LOCK}) while it does. It may not delete them: an actor whose access is
+   * removed is disabled, so every record it owns keeps its owner.
    */
   public void grantProvisioning(String role) {
     String grantee = quote(role);
@@ -120,6 +122,10 @@ public final class TenantIdentityMigrator {
             + "; GRANT USAGE, SELECT ON SEQUENCE "
             + SCHEMA
             + ".actor_id_seq TO "
+            + grantee
+            + "; GRANT SELECT, UPDATE ON TABLE "
+            + SCHEMA
+            + ".system_lock TO "
             + grantee
             + ";");
   }

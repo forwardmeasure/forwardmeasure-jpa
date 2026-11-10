@@ -25,7 +25,8 @@
     set), never deleted, when that access is removed - so every record that references it keeps a
     valid owner. identity_provider is required: an actor is identified by (provider, subject).
     display_name is what every product shows for the actor, so none asks the identity provider for
-    a name when it answers a read.
+    a name when it answers a read. system_lock holds the actor-provisioning lock every writer of
+    actors takes for its transaction.
 -->
 <databaseChangeLog
     xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
@@ -90,6 +91,41 @@
         <rollback>
             <dropTable tableName="actor" />
             <dropSequence sequenceName="actor_id_seq" />
+        </rollback>
+    </changeSet>
+
+    <changeSet id="forwardmeasure-jpa-identity-002-system-lock" author="forwardmeasure">
+        <comment>Create the identity schema's named locks (forwardmeasure-jpa-locking's SystemLock).</comment>
+        <createTable tableName="system_lock">
+            <column name="lock_name" type="VARCHAR(256)">
+                <constraints primaryKey="true" primaryKeyName="pk_system_lock" nullable="false" />
+            </column>
+            <column name="description" type="VARCHAR(512)" />
+            <column name="version" type="INTEGER" defaultValueNumeric="0">
+                <constraints nullable="false" />
+            </column>
+        </createTable>
+
+        <rollback>
+            <dropTable tableName="system_lock" />
+        </rollback>
+    </changeSet>
+
+    <!-- IdentitySchema.ACTOR_PROVISIONING_LOCK: held by every writer of actors for its whole
+         transaction, so a grant, a revoke and a reconciliation never interleave in one tenant
+         database. Readers never take it. -->
+    <changeSet id="forwardmeasure-jpa-identity-003-actor-provisioning-lock" author="forwardmeasure">
+        <comment>Seed the actor-provisioning lock.</comment>
+        <insert tableName="system_lock">
+            <column name="lock_name" value="identity.actor-provisioning" />
+            <column name="description" value="Serialises the writers of the tenant's actors" />
+            <column name="version" valueNumeric="0" />
+        </insert>
+
+        <rollback>
+            <delete tableName="system_lock">
+                <where>lock_name = 'identity.actor-provisioning'</where>
+            </delete>
         </rollback>
     </changeSet>
 </databaseChangeLog>

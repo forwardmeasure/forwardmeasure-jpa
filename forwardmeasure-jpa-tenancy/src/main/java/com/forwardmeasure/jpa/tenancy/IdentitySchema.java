@@ -30,5 +30,13 @@ public final class IdentitySchema {
   /** The schema name; a compile-time constant so JPA mappings can use it in annotations. */
   public static final String NAME = "identity";
 
+  /**
+   * The named lock ({@code identity.system_lock}, a {@code forwardmeasure-jpa-locking} lock row)
+   * every writer of the tenant's actors holds for its whole transaction, so provisioning writers -
+   * a grant, a revoke, a reconciliation - never interleave in one tenant database. Readers of
+   * actors never take it.
+   */
+  public static final String ACTOR_PROVISIONING_LOCK = "identity.actor-provisioning";
+
   private IdentitySchema() {}
 }

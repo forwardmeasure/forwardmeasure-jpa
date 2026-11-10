@@ -82,6 +82,22 @@ class ActorTest {
   }
 
   @Test
+  void anActorRecordsWhenItWasProvisionedAndWhenItLastChanged() {
+    Actor actor =
+        Actor.builder().subjectIdentifier("actor-subject").type(IdentityType.HUMAN).build();
+    actor.initializeIdentity();
+    assertNotNull(actor.getCreatedAt());
+    assertEquals(actor.getCreatedAt(), actor.getUpdatedAt());
+
+    java.time.OffsetDateTime provisioned = actor.getCreatedAt().minusMinutes(5);
+    actor.setCreatedAt(provisioned);
+    actor.setUpdatedAt(provisioned);
+    actor.recordChange();
+    assertEquals(provisioned, actor.getCreatedAt(), "a change never moves the creation time");
+    assertTrue(actor.getUpdatedAt().isAfter(provisioned));
+  }
+
+  @Test
   void parsesIdentityTypeStrictly() {
     assertEquals(IdentityType.HUMAN, IdentityType.fromCode("human"));
     assertThrows(IllegalArgumentException.class, () -> IdentityType.fromCode(null));

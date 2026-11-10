@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.forwardmeasure.database.migration.api.MigrationException;
+import com.forwardmeasure.jpa.tenancy.IdentitySchema;
 import com.forwardmeasure.jpa.tenancy.TenantSchema;
 import com.forwardmeasure.platform.identifiers.TenantId;
 import com.forwardmeasure.testcontainers.junit.postgresql.WithPostgreSqlContainer;
@@ -133,6 +134,14 @@ class TenantIdentityMigratorTest {
             1,
             statement.executeUpdate(
                 "update identity.actor set display_name = 'Ada Lovelace' where id = " + id));
+        // Every writer of actors holds the seeded actor-provisioning lock.
+        try (var locked =
+            statement.executeQuery(
+                "select lock_name from identity.system_lock where lock_name = '"
+                    + IdentitySchema.ACTOR_PROVISIONING_LOCK
+                    + "' for update")) {
+          assertTrue(locked.next(), "the actor-provisioning lock is seeded");
+        }
         assertThrows(
             SQLException.class,
             () -> statement.executeUpdate("delete from identity.actor where id = " + id));

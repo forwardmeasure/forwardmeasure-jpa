@@ -25,6 +25,7 @@ import com.forwardmeasure.jpa.identity.repository.ActorRepository;
 import com.forwardmeasure.jpa.identity.service.ActorService;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -73,6 +74,64 @@ public class ActorServiceImpl extends AbstractBaseServiceImpl<Actor, Long, Actor
           }
         });
     return actor;
+  }
+
+  @Override
+  public boolean provision(
+      String identityProvider,
+      String subjectIdentifier,
+      IdentityType type,
+      String email,
+      String displayName) {
+    String name = Actor.normalizeDisplayName(displayName);
+    String address = email == null || email.isBlank() ? null : email;
+    Optional<Actor> existing = repository().findByIdentity(identityProvider, subjectIdentifier);
+    if (existing.isEmpty()) {
+      create(identityProvider, subjectIdentifier, type, address, name);
+      return true;
+    }
+    Actor actor = existing.orElseThrow();
+    boolean changed = false;
+    if (actor.getDisabledAt() != null) {
+      actor.setDisabledAt(null);
+      changed = true;
+    }
+    if (!Objects.equals(actor.getEmail(), address)) {
+      actor.setEmail(address);
+      changed = true;
+    }
+    if (!Objects.equals(actor.getDisplayName(), name)) {
+      actor.setDisplayName(name);
+      changed = true;
+    }
+    if (changed) {
+      repository().flush();
+    }
+    return changed;
+  }
+
+  @Override
+  public boolean disable(String identityProvider, String subjectIdentifier) {
+    Optional<Actor> enabled =
+        repository().findEnabledByIdentity(identityProvider, subjectIdentifier);
+    enabled.ifPresent(
+        actor -> {
+          actor.setDisabledAt(OffsetDateTime.now());
+          repository().flush();
+        });
+    return enabled.isPresent();
+  }
+
+  @Override
+  public int disableAllExcept(String identityProvider, Collection<String> subjects) {
+    List<Actor> leavers = repository().findEnabledOfProviderExcept(identityProvider, subjects);
+    if (leavers.isEmpty()) {
+      return 0;
+    }
+    OffsetDateTime now = OffsetDateTime.now();
+    leavers.forEach(actor -> actor.setDisabledAt(now));
+    repository().flush();
+    return leavers.size();
   }
 
   @Override

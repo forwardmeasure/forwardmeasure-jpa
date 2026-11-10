@@ -76,6 +76,7 @@ public final class JpaServiceContract {
             && services.stream().allMatch(found -> found.getType() == IdentityType.SERVICE),
         "Actor service type lookup failed");
     verifyDisplayNames(actors, run);
+    verifyProvisioning(actors, run);
     require(owned.findByIdOptional(entity.getId()).isPresent(), "Owned service id lookup failed");
     require(owned.findByUuid(entity.getUuid()).isPresent(), "Owned service UUID lookup failed");
     require(
@@ -187,6 +188,61 @@ public final class JpaServiceContract {
         actors.findPeopleByNamePrefix(word.substring(0, 4) + "%", 0, 10).items().isEmpty(),
         "A LIKE wildcard in a name prefix was not matched literally");
     require(service.getId() != null && unnamed.getId() != null, "Actor service create failed");
+  }
+
+  /**
+   * Provisioning is idempotent: it creates an actor once, renames and re-enables it in place, and
+   * disables - never deletes - the actors that lost access.
+   */
+  private static void verifyProvisioning(ActorService actors, String run) {
+    String provider = "service-contract-provisioning-idp-" + run;
+    require(
+        actors.provision(provider, "ada", IdentityType.HUMAN, "ada@example.test", "Ada Lovelace"),
+        "Provisioning did not create the actor");
+    Actor ada = actors.findByIdentity(provider, "ada").orElseThrow();
+    require(ada.isEnabled() && ada.getCreatedAt() != null, "A provisioned actor is not enabled");
+    require(
+        !actors.provision(
+            provider, "ada", IdentityType.HUMAN, "ada@example.test", " Ada Lovelace "),
+        "A repeated provisioning changed the actor");
+    require(
+        actors.provision(provider, "ada", IdentityType.HUMAN, "ada@example.test", "Ada King"),
+        "A new name was not a change");
+    Actor renamed = actors.findByIdentity(provider, "ada").orElseThrow();
+    require(
+        renamed.getId().equals(ada.getId()) && "Ada King".equals(renamed.getDisplayName()),
+        "Renaming did not keep the same actor");
+    require(
+        actors.provision(provider, "ada", IdentityType.HUMAN, " ", "Ada King")
+            && actors.findByIdentity(provider, "ada").orElseThrow().getEmail() == null,
+        "A blank email was not stored as none");
+
+    require(
+        actors.provision(provider, "grace", IdentityType.HUMAN, null, "Grace Hopper"),
+        "Provisioning did not create the second actor");
+    require(actors.disable(provider, "ada"), "Disabling an enabled actor reported no change");
+    require(!actors.disable(provider, "ada"), "Disabling twice reported a change");
+    require(
+        !actors.findByIdentity(provider, "ada").orElseThrow().isEnabled(),
+        "The actor was not disabled");
+    require(
+        actors.provision(provider, "ada", IdentityType.HUMAN, null, "Ada King")
+            && actors.findByIdentity(provider, "ada").orElseThrow().isEnabled()
+            && actors.findByIdentity(provider, "ada").orElseThrow().getId().equals(ada.getId()),
+        "Provisioning again did not re-enable the same actor");
+
+    require(
+        actors.disableAllExcept(provider, List.of("grace")) == 1
+            && !actors.findByIdentity(provider, "ada").orElseThrow().isEnabled()
+            && actors.findByIdentity(provider, "grace").orElseThrow().isEnabled(),
+        "Disabling all but the members failed");
+    require(
+        actors.disableAllExcept(provider, List.of("grace")) == 0,
+        "Disabling all but the members was not idempotent");
+    require(
+        actors.disableAllExcept(provider, List.of()) == 1
+            && !actors.findByIdentity(provider, "grace").orElseThrow().isEnabled(),
+        "Disabling with no members left did not disable everyone");
   }
 
   private static void require(boolean condition, String message) {
