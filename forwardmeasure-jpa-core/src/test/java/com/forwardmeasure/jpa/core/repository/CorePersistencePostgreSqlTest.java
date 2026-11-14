@@ -20,10 +20,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.forwardmeasure.jpa.core.query.InvalidKeysetCursorException;
 import com.forwardmeasure.jpa.core.query.JpaSpecification;
+import com.forwardmeasure.jpa.core.query.KeysetPageRequest;
 import com.forwardmeasure.jpa.core.query.PageRequest;
 import com.forwardmeasure.jpa.core.query.SortDirection;
 import com.forwardmeasure.jpa.core.query.SortOrder;
@@ -266,6 +269,104 @@ class CorePersistencePostgreSqlTest {
                 List.of("charlie"),
                 secondPage.items().stream().map(CoreTestEntity::getName).toList());
             assertEquals(3L, secondPage.totalItems());
+            return null;
+          });
+    }
+  }
+
+  @Test
+  void keysetPagesWalkEveryRowOnceThroughTiesInEitherDirection(PostgreSqlTestContainer database) {
+    try (var fixture = CoreJpaFixture.create(database)) {
+      fixture.transaction(
+          context -> {
+            context
+                .repository()
+                .persist(
+                    entity("bravo"),
+                    entity("alpha"),
+                    entity("bravo"),
+                    entity("charlie"),
+                    entity("alpha"),
+                    entity("bravo"),
+                    entity("delta"));
+            context.repository().flush();
+            for (SortDirection direction : SortDirection.values()) {
+              List<SortOrder> sort = List.of(new SortOrder(CoreTestEntity_.NAME, direction));
+              List<CoreTestEntity> walked = new java.util.ArrayList<>();
+              List<String> after = null;
+              int pages = 0;
+              do {
+                var page = context.repository().keysetPage(new KeysetPageRequest(sort, after, 2));
+                walked.addAll(page.items());
+                after = page.next();
+                pages++;
+              } while (after != null && pages < 10);
+              assertEquals(4, pages, "seven rows at two a page are four pages");
+              List<String> names = walked.stream().map(CoreTestEntity::getName).toList();
+              List<String> expected =
+                  new java.util.ArrayList<>(
+                      List.of("alpha", "alpha", "bravo", "bravo", "bravo", "charlie", "delta"));
+              if (direction == SortDirection.DESCENDING) {
+                java.util.Collections.reverse(expected);
+              }
+              assertEquals(expected, names, direction.toString());
+              assertEquals(
+                  7L,
+                  walked.stream().map(CoreTestEntity::getId).distinct().count(),
+                  "no row repeats");
+            }
+            return null;
+          });
+    }
+  }
+
+  @Test
+  void keysetPagesKeepTheirSpecificationAndEndWithNoNextKey(PostgreSqlTestContainer database) {
+    try (var fixture = CoreJpaFixture.create(database)) {
+      fixture.transaction(
+          context -> {
+            context
+                .repository()
+                .persist(entity("match"), entity("other"), entity("match"), entity("match"));
+            context.repository().flush();
+            JpaSpecification<CoreTestEntity> matching =
+                (root, query, builder) -> builder.equal(root.get(CoreTestEntity_.name), "match");
+            var first =
+                context.repository().keysetPage(KeysetPageRequest.first(List.of(), 2), matching);
+            assertEquals(2, first.items().size());
+            assertNotNull(first.next());
+            assertEquals(1, first.next().size(), "the identifier alone orders the list");
+            var last =
+                context
+                    .repository()
+                    .keysetPage(new KeysetPageRequest(List.of(), first.next(), 2), matching);
+            assertEquals(1, last.items().size());
+            assertNull(last.next());
+            assertTrue(last.items().get(0).getId() > first.items().get(1).getId());
+            return null;
+          });
+    }
+  }
+
+  @Test
+  void aKeyThatDoesNotFitTheSortIsAnInvalidCursor(PostgreSqlTestContainer database) {
+    try (var fixture = CoreJpaFixture.create(database)) {
+      fixture.transaction(
+          context -> {
+            List<SortOrder> byName =
+                List.of(new SortOrder(CoreTestEntity_.NAME, SortDirection.ASCENDING));
+            assertThrows(
+                InvalidKeysetCursorException.class,
+                () ->
+                    context
+                        .repository()
+                        .keysetPage(new KeysetPageRequest(byName, List.of("alpha"), 2)));
+            assertThrows(
+                InvalidKeysetCursorException.class,
+                () ->
+                    context
+                        .repository()
+                        .keysetPage(new KeysetPageRequest(byName, List.of("alpha", "x"), 2)));
             return null;
           });
     }

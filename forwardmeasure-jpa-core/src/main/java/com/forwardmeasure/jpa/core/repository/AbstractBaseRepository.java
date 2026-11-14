@@ -17,7 +17,11 @@
 package com.forwardmeasure.jpa.core.repository;
 
 import com.forwardmeasure.jpa.core.entity.AbstractBaseEntity;
+import com.forwardmeasure.jpa.core.query.InvalidKeysetCursorException;
 import com.forwardmeasure.jpa.core.query.JpaSpecification;
+import com.forwardmeasure.jpa.core.query.KeysetPage;
+import com.forwardmeasure.jpa.core.query.KeysetPageRequest;
+import com.forwardmeasure.jpa.core.query.KeysetValues;
 import com.forwardmeasure.jpa.core.query.Page;
 import com.forwardmeasure.jpa.core.query.PageRequest;
 import com.forwardmeasure.jpa.core.query.SortDirection;
@@ -25,14 +29,20 @@ import com.forwardmeasure.jpa.core.query.SortOrder;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceContext;
+import jakarta.persistence.Tuple;
 import jakarta.persistence.criteria.CriteriaDelete;
 import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Path;
+import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Selection;
 import jakarta.persistence.metamodel.Attribute;
 import jakarta.persistence.metamodel.EntityType;
 import jakarta.persistence.metamodel.ManagedType;
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -207,6 +217,130 @@ public abstract class AbstractBaseRepository<
         entityManager().createQuery(countQuery).getSingleResult(),
         request.offset(),
         request.limit());
+  }
+
+  /** The first or a later page of every row, read by keys; see {@link KeysetPageRequest}. */
+  public KeysetPage<T> keysetPage(KeysetPageRequest request) {
+    return keysetPage(request, null);
+  }
+
+  /**
+   * The rows the specification selects that sort after {@code request.after()}, {@code
+   * request.limit()} at most, with the next page's key when more follow. One query, with the
+   * Criteria API: it reads one row more than the limit to tell whether another page follows, and
+   * never counts the list.
+   *
+   * @throws InvalidKeysetCursorException when {@code after} does not fit the sort: another number
+   *     of values, or a value that is not of its attribute's type
+   */
+  public KeysetPage<T> keysetPage(KeysetPageRequest request, JpaSpecification<T> specification) {
+    Objects.requireNonNull(request, "request");
+    var builder = entityManager().getCriteriaBuilder();
+    List<SortOrder> sort = keysetSort(request.sort());
+
+    CriteriaQuery<Tuple> query = builder.createTupleQuery();
+    Root<T> root = query.from(entityClass());
+    List<Path<?>> paths = new ArrayList<>(sort.size());
+    for (SortOrder order : sort) {
+      paths.add(resolvePath(root, order.property()));
+    }
+    List<Selection<?>> selections = new ArrayList<>(paths.size() + 1);
+    selections.add(root);
+    selections.addAll(paths);
+    query.multiselect(selections);
+
+    List<Predicate> where = new ArrayList<>();
+    if (specification != null) {
+      Predicate selected = specification.toPredicate(root, query, builder);
+      if (selected != null) {
+        where.add(selected);
+      }
+    }
+    if (request.after() != null) {
+      where.add(after(builder, sort, paths, request.after()));
+    }
+    query.where(where.toArray(Predicate[]::new));
+    List<Order> orders = new ArrayList<>(sort.size());
+    for (int index = 0; index < sort.size(); index++) {
+      orders.add(
+          sort.get(index).direction() == SortDirection.ASCENDING
+              ? builder.asc(paths.get(index))
+              : builder.desc(paths.get(index)));
+    }
+    query.orderBy(orders);
+
+    List<Tuple> rows =
+        entityManager().createQuery(query).setMaxResults(request.limit() + 1).getResultList();
+    boolean more = rows.size() > request.limit();
+    List<Tuple> page = more ? rows.subList(0, request.limit()) : rows;
+    List<T> items = new ArrayList<>(page.size());
+    for (Tuple row : page) {
+      items.add(row.get(0, entityClass()));
+    }
+    List<String> next = null;
+    if (more) {
+      Tuple last = page.get(page.size() - 1);
+      next = new ArrayList<>(sort.size());
+      for (int index = 0; index < sort.size(); index++) {
+        Object value = last.get(index + 1);
+        if (value == null) {
+          throw new IllegalStateException(
+              entityClass().getSimpleName()
+                  + "."
+                  + sort.get(index).property()
+                  + " is null on a row; a keyset-paged list sorts only by non-null attributes");
+        }
+        next.add(KeysetValues.format(value));
+      }
+    }
+    return new KeysetPage<>(items, next);
+  }
+
+  private List<SortOrder> keysetSort(List<SortOrder> requested) {
+    String identifier = identifierAttribute().getName();
+    List<SortOrder> sort = new ArrayList<>(requested);
+    if (sort.isEmpty() || !sort.get(sort.size() - 1).property().equals(identifier)) {
+      sort.add(new SortOrder(identifier, SortDirection.ASCENDING));
+    }
+    return sort;
+  }
+
+  /** Rows after the key: (a > x) or (a = x and b > y) or ..., each comparison by its direction. */
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  private Predicate after(
+      jakarta.persistence.criteria.CriteriaBuilder builder,
+      List<SortOrder> sort,
+      List<Path<?>> paths,
+      List<String> after) {
+    if (after.size() != sort.size()) {
+      throw new InvalidKeysetCursorException(
+          "The cursor carries "
+              + after.size()
+              + " key values; this list sorts by "
+              + sort.size()
+              + " attributes");
+    }
+    List<Object> values = new ArrayList<>(after.size());
+    for (int index = 0; index < after.size(); index++) {
+      values.add(
+          KeysetValues.parse(
+              paths.get(index).getJavaType(), after.get(index), sort.get(index).property()));
+    }
+    List<Predicate> alternatives = new ArrayList<>(sort.size());
+    for (int index = 0; index < sort.size(); index++) {
+      List<Predicate> conjunction = new ArrayList<>(index + 1);
+      for (int earlier = 0; earlier < index; earlier++) {
+        conjunction.add(builder.equal(paths.get(earlier), values.get(earlier)));
+      }
+      Expression<Comparable> path = (Expression<Comparable>) paths.get(index);
+      Comparable value = (Comparable) values.get(index);
+      conjunction.add(
+          sort.get(index).direction() == SortDirection.ASCENDING
+              ? builder.greaterThan(path, value)
+              : builder.lessThan(path, value));
+      alternatives.add(builder.and(conjunction.toArray(Predicate[]::new)));
+    }
+    return builder.or(alternatives.toArray(Predicate[]::new));
   }
 
   public long count() {
