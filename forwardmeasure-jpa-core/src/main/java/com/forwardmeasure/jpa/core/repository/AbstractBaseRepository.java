@@ -258,6 +258,8 @@ public abstract class AbstractBaseRepository<
     }
     if (request.after() != null) {
       where.add(after(builder, sort, paths, request.after()));
+    } else if (request.afterRow() != null) {
+      where.add(after(builder, sort, paths, keyOfRow(sort, request.afterRow())));
     }
     query.where(where.toArray(Predicate[]::new));
     List<Order> orders = new ArrayList<>(sort.size());
@@ -294,6 +296,38 @@ public abstract class AbstractBaseRepository<
       }
     }
     return new KeysetPage<>(items, next);
+  }
+
+  /** The sort values of the row a row-anchored page resumes after. */
+  private List<String> keyOfRow(List<SortOrder> sort, String identifier) {
+    var builder = entityManager().getCriteriaBuilder();
+    Attribute<? super T, ?> id = identifierAttribute();
+    Object idValue = KeysetValues.parse(id.getJavaType(), identifier, id.getName());
+    CriteriaQuery<Tuple> query = builder.createTupleQuery();
+    Root<T> root = query.from(entityClass());
+    List<Selection<?>> selections = new ArrayList<>(sort.size());
+    for (SortOrder order : sort) {
+      selections.add(resolvePath(root, order.property()));
+    }
+    query.multiselect(selections).where(builder.equal(root.get(id.getName()), idValue));
+    List<Tuple> rows = entityManager().createQuery(query).setMaxResults(1).getResultList();
+    if (rows.isEmpty()) {
+      throw new InvalidKeysetCursorException(
+          "The " + entityClass().getSimpleName() + " this cursor resumes after no longer exists");
+    }
+    List<String> key = new ArrayList<>(sort.size());
+    for (int index = 0; index < sort.size(); index++) {
+      Object value = rows.get(0).get(index);
+      if (value == null) {
+        throw new IllegalStateException(
+            entityClass().getSimpleName()
+                + "."
+                + sort.get(index).property()
+                + " is null on a row; a keyset-paged list sorts only by non-null attributes");
+      }
+      key.add(KeysetValues.format(value));
+    }
+    return key;
   }
 
   private List<SortOrder> keysetSort(List<SortOrder> requested) {

@@ -34,4 +34,12 @@ public record KeysetPage<T>(List<T> items, List<String> next) {
   public boolean hasNext() {
     return next != null;
   }
+
+  /**
+   * The identifier of this page's last row when another page follows, null on the last page: for
+   * {@link KeysetPageRequest#afterRow}.
+   */
+  public String nextRow() {
+    return next == null ? null : next.get(next.size() - 1);
+  }
 }

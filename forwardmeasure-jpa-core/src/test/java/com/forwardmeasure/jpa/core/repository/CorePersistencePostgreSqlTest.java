@@ -349,6 +349,47 @@ class CorePersistencePostgreSqlTest {
   }
 
   @Test
+  void rowAnchoredPagesResumeAfterTheirRowAndRefuseOneThatIsGone(PostgreSqlTestContainer database) {
+    try (var fixture = CoreJpaFixture.create(database)) {
+      fixture.transaction(
+          context -> {
+            context
+                .repository()
+                .persist(entity("charlie"), entity("alpha"), entity("bravo"), entity("alpha"));
+            context.repository().flush();
+            List<SortOrder> byName =
+                List.of(new SortOrder(CoreTestEntity_.NAME, SortDirection.ASCENDING));
+            var first = context.repository().keysetPage(KeysetPageRequest.first(byName, 2));
+            assertEquals(
+                List.of("alpha", "alpha"),
+                first.items().stream().map(CoreTestEntity::getName).toList());
+            String anchor = first.nextRow();
+            assertEquals(String.valueOf(first.items().get(1).getId()), anchor);
+            var second =
+                context.repository().keysetPage(KeysetPageRequest.afterRow(byName, anchor, 2));
+            assertEquals(
+                List.of("bravo", "charlie"),
+                second.items().stream().map(CoreTestEntity::getName).toList());
+            assertNull(second.nextRow());
+
+            context.repository().delete(first.items().get(1));
+            context.repository().flush();
+            assertThrows(
+                InvalidKeysetCursorException.class,
+                () ->
+                    context.repository().keysetPage(KeysetPageRequest.afterRow(byName, anchor, 2)));
+            assertThrows(
+                InvalidKeysetCursorException.class,
+                () ->
+                    context
+                        .repository()
+                        .keysetPage(KeysetPageRequest.afterRow(byName, "not-a-number", 2)));
+            return null;
+          });
+    }
+  }
+
+  @Test
   void aKeyThatDoesNotFitTheSortIsAnInvalidCursor(PostgreSqlTestContainer database) {
     try (var fixture = CoreJpaFixture.create(database)) {
       fixture.transaction(

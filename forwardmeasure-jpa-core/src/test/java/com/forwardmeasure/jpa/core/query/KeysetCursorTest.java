@@ -128,6 +128,16 @@ class KeysetCursorTest {
         IllegalArgumentException.class,
         () -> KeysetPageRequest.first(List.of(), PageRequest.MAXIMUM_LIMIT + 1));
     assertNull(KeysetPageRequest.first(List.of(), 10).after());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new KeysetPageRequest(List.of(), List.of("1"), "1", 10));
+    assertEquals("7", KeysetPageRequest.afterRow(List.of(), "7", 10).afterRow());
+  }
+
+  @Test
+  void aPagesNextRowIsTheIdentifierItsKeyEndsWith() {
+    assertEquals("42", new KeysetPage<>(List.of("a"), List.of("alpha", "42")).nextRow());
+    assertNull(new KeysetPage<>(List.of("a"), null).nextRow());
   }
 
   private static String encoded(byte[] bytes) {
