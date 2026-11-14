@@ -18,6 +18,8 @@ package com.forwardmeasure.jpa.core.service;
 
 import com.forwardmeasure.jpa.core.entity.AbstractBaseEntity;
 import com.forwardmeasure.jpa.core.query.JpaSpecification;
+import com.forwardmeasure.jpa.core.query.KeysetPage;
+import com.forwardmeasure.jpa.core.query.KeysetPageRequest;
 import com.forwardmeasure.jpa.core.query.Page;
 import com.forwardmeasure.jpa.core.query.PageRequest;
 import jakarta.persistence.LockModeType;
@@ -54,6 +56,25 @@ public interface AbstractBaseService<T extends AbstractBaseEntity<I>, I extends 
   Page<T> page(PageRequest request);
 
   Page<T> page(PageRequest request, JpaSpecification<T> specification);
+
+  /**
+   * A keyset page of every row ({@link
+   * com.forwardmeasure.jpa.core.repository.AbstractBaseRepository#keysetPage}). {@code
+   * AbstractBaseServiceImpl} reads it through its repository; the default exists only so that a
+   * hand-written stand-in for a service need not implement it.
+   */
+  default KeysetPage<T> keysetPage(KeysetPageRequest request) {
+    return keysetPage(request, null);
+  }
+
+  /**
+   * A keyset page of the rows the specification selects; see {@link
+   * #keysetPage(KeysetPageRequest)}.
+   */
+  default KeysetPage<T> keysetPage(KeysetPageRequest request, JpaSpecification<T> specification) {
+    throw new UnsupportedOperationException(
+        getClass().getName() + " does not read keyset pages; extend AbstractBaseServiceImpl");
+  }
 
   long count();
 

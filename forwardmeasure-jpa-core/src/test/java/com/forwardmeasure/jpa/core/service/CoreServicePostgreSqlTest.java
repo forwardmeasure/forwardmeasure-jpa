@@ -129,6 +129,48 @@ class CoreServicePostgreSqlTest {
   }
 
   @Test
+  void serviceReadsKeysetPagesThroughItsRepository(PostgreSqlTestContainer database) {
+    try (var fixture = CoreJpaFixture.create(database)) {
+      fixture.transaction(
+          context -> {
+            context
+                .service()
+                .persist(entity("service-match"), entity("service-other"), entity("service-match"));
+            context.service().flush();
+            com.forwardmeasure.jpa.core.query.JpaSpecification<CoreTestEntity> matching =
+                (root, query, builder) ->
+                    builder.equal(root.get(CoreTestEntity_.name), "service-match");
+            var first =
+                context
+                    .service()
+                    .keysetPage(
+                        com.forwardmeasure.jpa.core.query.KeysetPageRequest.first(List.of(), 1),
+                        matching);
+            assertEquals(1, first.items().size());
+            assertTrue(first.hasNext());
+            var second =
+                context
+                    .service()
+                    .keysetPage(
+                        new com.forwardmeasure.jpa.core.query.KeysetPageRequest(
+                            List.of(), first.next(), 1),
+                        matching);
+            assertEquals(1, second.items().size());
+            assertFalse(second.hasNext());
+            assertEquals(
+                3,
+                context
+                    .service()
+                    .keysetPage(
+                        com.forwardmeasure.jpa.core.query.KeysetPageRequest.first(List.of(), 10))
+                    .items()
+                    .size());
+            return null;
+          });
+    }
+  }
+
+  @Test
   void servicePagesAndFiltersEntities(PostgreSqlTestContainer database) {
     try (var fixture = CoreJpaFixture.create(database)) {
       fixture.transaction(

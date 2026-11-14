@@ -18,6 +18,8 @@ package com.forwardmeasure.jpa.core.service.impl;
 
 import com.forwardmeasure.jpa.core.entity.AbstractBaseEntity;
 import com.forwardmeasure.jpa.core.query.JpaSpecification;
+import com.forwardmeasure.jpa.core.query.KeysetPage;
+import com.forwardmeasure.jpa.core.query.KeysetPageRequest;
 import com.forwardmeasure.jpa.core.query.Page;
 import com.forwardmeasure.jpa.core.query.PageRequest;
 import com.forwardmeasure.jpa.core.repository.AbstractBaseRepository;
@@ -110,6 +112,16 @@ public class AbstractBaseServiceImpl<
   @Override
   public Page<T> page(PageRequest request, JpaSpecification<T> specification) {
     return repository.page(request, specification);
+  }
+
+  @Override
+  public KeysetPage<T> keysetPage(KeysetPageRequest request) {
+    return repository.keysetPage(request);
+  }
+
+  @Override
+  public KeysetPage<T> keysetPage(KeysetPageRequest request, JpaSpecification<T> specification) {
+    return repository.keysetPage(request, specification);
   }
 
   @Override
