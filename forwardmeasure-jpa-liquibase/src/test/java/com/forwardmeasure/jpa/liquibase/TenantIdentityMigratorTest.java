@@ -44,12 +44,14 @@ class TenantIdentityMigratorTest {
     TenantIdentityMigrator migrator = new TenantIdentityMigrator(database.dataSource());
 
     migrator.migrate();
+    long appliedChanges = count(database, "select count(*) from identity.databasechangelog");
     var repeated = migrator.migrate();
 
     assertEquals(0L, repeated.appliedChangeCount());
     assertTrue(repeated.status().current());
     assertTrue(TenantSchemaMigratorTest.tableExists(database, "identity", "actor"));
-    assertEquals(1L, count(database, "select count(*) from identity.databasechangelog"));
+    assertEquals(
+        appliedChanges, count(database, "select count(*) from identity.databasechangelog"));
   }
 
   @Test
