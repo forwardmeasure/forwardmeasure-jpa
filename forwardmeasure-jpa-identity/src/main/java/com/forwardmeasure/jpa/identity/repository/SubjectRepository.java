@@ -23,6 +23,7 @@ import com.forwardmeasure.jpa.identity.entity.Subject_;
 import jakarta.inject.Singleton;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaDelete;
+import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Root;
 import java.util.Objects;
 import java.util.UUID;
@@ -36,7 +37,9 @@ public class SubjectRepository extends AbstractBaseRepository<Subject, String> {
 
   /**
    * Registers the subject of {@code kind} identified by {@code id}, owned by {@code owner}, and
-   * returns its DID. Registering a subject twice is refused by the primary key.
+   * returns its DID. Flushed at once, so the row exists before the caller inserts the object that
+   * refers to it (an insert-ordering persistence provider never puts it after). Registering a
+   * subject twice is refused by the primary key.
    */
   public String register(String kind, UUID id, String owner) {
     Objects.requireNonNull(owner, "owner");
@@ -44,20 +47,32 @@ public class SubjectRepository extends AbstractBaseRepository<Subject, String> {
       throw new IllegalArgumentException("A subject's owner is required");
     }
     String did = SubjectDids.of(kind, id);
-    persist(Subject.builder().did(did).kind(kind).owner(owner).build());
+    persistAndFlush(Subject.builder().did(did).kind(kind).owner(owner).build());
     return did;
+  }
+
+  /** Whether the subject {@code did} is registered. */
+  public boolean isRegistered(String did) {
+    Objects.requireNonNull(did, "did");
+    CriteriaBuilder builder = criteriaBuilder();
+    CriteriaQuery<Long> query = builder.createQuery(Long.class);
+    Root<Subject> subject = query.from(Subject.class);
+    query.select(builder.count(subject)).where(builder.equal(subject.get(Subject_.did), did));
+    return entityManager().createQuery(query).getSingleResult() > 0L;
   }
 
   /**
    * Removes the subject {@code did}, which {@code owner} owns, and says whether it was registered.
-   * Flushed at once, so a holder that still names it fails this call (its foreign key is {@code ON
-   * DELETE RESTRICT}) rather than the commit.
+   * The caller's pending changes are flushed first, so the rows about the subject it deleted in
+   * this transaction are gone; then the removal runs at once, so a holder that still names the
+   * subject fails this call (its foreign key is {@code ON DELETE RESTRICT}) rather than the commit.
    *
    * @throws IllegalStateException when another product owns the subject
    */
   public boolean remove(String did, String owner) {
     Objects.requireNonNull(did, "did");
     Objects.requireNonNull(owner, "owner");
+    flush();
     Subject subject = findById(did);
     if (subject == null) {
       return false;
