@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Licensed to the Apache Software Foundation (ASF) under one or more
+    contributor license agreements. See the NOTICE file distributed with
+    this work for additional information regarding copyright ownership.
+    The ASF licenses this file to You under the Apache License, Version 2.0
+    (the "License"); you may not use this file except in compliance with
+    the License. You may obtain a copy of the License at
+
+        https://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+-->
+<!--
+    Test fixture: one subject of the tenant's subject registry (identity.subject), as its owning
+    product registers it when it creates the object - for tests of a product that refers to
+    subjects it does not own (an agent's run about an investigation, a human task about it). Each
+    test registers its own subjects, so the subject arrives as changelog parameters:
+      forwardmeasure.test.subject-did   - its DID (SubjectDids: did:fwm:<kind>:<uuid>);
+      forwardmeasure.test.subject-kind  - its kind (investigation, for one);
+      forwardmeasure.test.subject-owner - the product that owns it.
+    The changeset runs on every application, each time for the one subject it is given.
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    logicalFilePath="db/changelog/forwardmeasure-jpa-test-subjects.xml"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="forwardmeasure-jpa-test-subjects-001" author="forwardmeasure" runAlways="true" runOnChange="true">
+        <validCheckSum>ANY</validCheckSum>
+        <insert schemaName="identity" tableName="subject">
+            <column name="did" value="${forwardmeasure.test.subject-did}" />
+            <column name="kind" value="${forwardmeasure.test.subject-kind}" />
+            <column name="owner" value="${forwardmeasure.test.subject-owner}" />
+        </insert>
+    </changeSet>
+</databaseChangeLog>

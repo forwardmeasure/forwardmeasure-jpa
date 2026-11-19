@@ -57,6 +57,11 @@
             <artifactId>forwardmeasure-jpa-tenancy</artifactId>
         </dependency>
         <dependency>
+            <!-- TestSubjects names the subjects it registers as the platform does (SubjectDids). -->
+            <groupId>${project.groupId}</groupId>
+            <artifactId>forwardmeasure-jpa-identity</artifactId>
+        </dependency>
+        <dependency>
             <!-- Compile scope, not test scope: this module's own classes implement JUnit 5
                  extensions and reference PostgreSqlContainerExtension/PostgreSqlTestContainer
                  directly - that's the whole point of this module, not an internal test-only
