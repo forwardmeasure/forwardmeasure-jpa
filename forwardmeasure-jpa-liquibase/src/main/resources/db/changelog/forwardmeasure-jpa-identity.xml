@@ -128,4 +128,47 @@
             </delete>
         </rollback>
     </changeSet>
+    <!-- The subject registry (platform docs/subject-registry-design-2026-11-17.md): one row per
+         business object a product owns, keyed by its DID (SubjectDids: did:fwm:<kind>:<uuid>).
+         The owner inserts the row in the transaction that creates the object and deletes it in the
+         transaction that deletes it. Every other product's record about the object holds a foreign
+         key to subject(did) ON DELETE RESTRICT, so the database refuses to remove a subject while
+         any run, build, extraction or human task still names it. A new changeset, not a fold into
+         001: tenants are reset when the registry deploys, and the fold waits for the Liquibase
+         rebase at that reset. -->
+    <changeSet id="forwardmeasure-jpa-identity-004-subject" author="forwardmeasure">
+        <comment>Create the tenant's subject registry.</comment>
+
+        <createTable tableName="subject">
+            <column name="did" type="VARCHAR(512)">
+                <constraints primaryKey="true" primaryKeyName="pk_subject" nullable="false" />
+            </column>
+            <column name="version" type="INTEGER" defaultValueNumeric="0">
+                <constraints nullable="false" />
+            </column>
+            <column name="kind" type="VARCHAR(64)">
+                <constraints nullable="false" />
+            </column>
+            <column name="owner" type="VARCHAR(128)">
+                <constraints nullable="false" />
+            </column>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false" />
+            </column>
+        </createTable>
+
+        <!-- The DID names its kind (did:fwm:<kind>:<uuid>), so a row can never say one kind and
+             name another. -->
+        <sql dbms="postgresql">
+            ALTER TABLE subject
+            ADD CONSTRAINT chk_subject_did
+            CHECK (did ~ '^did:fwm:[a-z][a-z0-9-]{0,62}:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                   AND did LIKE 'did:fwm:' || kind || ':%'
+                   AND owner &lt;&gt; '');
+        </sql>
+
+        <rollback>
+            <dropTable tableName="subject" />
+        </rollback>
+    </changeSet>
 </databaseChangeLog>

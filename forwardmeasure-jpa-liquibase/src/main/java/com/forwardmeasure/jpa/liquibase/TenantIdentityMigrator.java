@@ -31,8 +31,8 @@ import java.util.regex.Pattern;
 import javax.sql.DataSource;
 
 /**
- * Creates and migrates a tenant database's {@link IdentitySchema} - the one actor table every
- * product in that tenant references - and grants roles access to it.
+ * Creates and migrates a tenant database's {@link IdentitySchema} - the actor table and the subject
+ * registry every product in that tenant references - and grants roles access to it.
  *
  * <p>Every product's tenant provisioning calls {@link #migrate()} before migrating its own
  * functional schema, so whichever product provisions a tenant database first creates the identity
@@ -40,10 +40,11 @@ import javax.sql.DataSource;
  * changelog table; concurrent provisioning is serialised by a transaction-scoped advisory lock and
  * by Liquibase's own lock). It must run on an administrative connection to the tenant database.
  *
- * <p>Access is deliberately asymmetric: products' runtime roles only read actors ({@link
- * #grantRead}); only the tenant-access provisioning identity writes them ({@link
+ * <p>Access is deliberately asymmetric: products' runtime roles only read actors and subjects
+ * ({@link #grantRead}); only the tenant-access provisioning identity writes actors ({@link
  * #grantProvisioning}), because actors are provisioned when tenant access is granted and are never
- * created on first sight.
+ * created on first sight; and only a product that owns subjects registers and removes them ({@link
+ * #grantSubjectOwnership}).
  */
 public final class TenantIdentityMigrator {
 
@@ -85,7 +86,11 @@ public final class TenantIdentityMigrator {
     }
   }
 
-  /** Lets a product's runtime role read actors - and nothing else in the identity schema. */
+  /**
+   * Lets a product's runtime role read actors and the subject registry - and nothing else in the
+   * identity schema. A product holding a foreign key to a subject needs no more: PostgreSQL checks
+   * a foreign key as the owner of the tables involved, not as the role that writes the row.
+   */
   public void grantRead(String role) {
     String grantee = quote(role);
     execute(
@@ -97,6 +102,32 @@ public final class TenantIdentityMigrator {
             + "; GRANT SELECT ON TABLE "
             + SCHEMA
             + ".actor TO "
+            + grantee
+            + "; GRANT SELECT ON TABLE "
+            + SCHEMA
+            + ".subject TO "
+            + grantee
+            + ";");
+  }
+
+  /**
+   * Lets the runtime role of a product that owns subjects - Entity Intelligence, for its
+   * investigations - register and remove them, in the transactions that create and delete the
+   * objects they stand for. It may not update one: a subject's DID, kind and owner never change.
+   * Only the owning product's migrations call this; a product that only refers to subjects gets
+   * {@link #grantRead}.
+   */
+  public void grantSubjectOwnership(String role) {
+    String grantee = quote(role);
+    execute(
+        "grant subject ownership on",
+        "GRANT USAGE ON SCHEMA "
+            + SCHEMA
+            + " TO "
+            + grantee
+            + "; GRANT SELECT, INSERT, DELETE ON TABLE "
+            + SCHEMA
+            + ".subject TO "
             + grantee
             + ";");
   }

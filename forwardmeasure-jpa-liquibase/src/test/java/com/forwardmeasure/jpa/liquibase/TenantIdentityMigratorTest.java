@@ -50,6 +50,7 @@ class TenantIdentityMigratorTest {
     assertEquals(0L, repeated.appliedChangeCount());
     assertTrue(repeated.status().current());
     assertTrue(TenantSchemaMigratorTest.tableExists(database, "identity", "actor"));
+    assertTrue(TenantSchemaMigratorTest.tableExists(database, "identity", "subject"));
     assertEquals(
         appliedChanges, count(database, "select count(*) from identity.databasechangelog"));
   }
@@ -173,6 +174,120 @@ class TenantIdentityMigratorTest {
     assertThrows(IllegalArgumentException.class, () -> migrator.grantProvisioning(""));
   }
 
+  // The subject registry: a holder's foreign key ON DELETE RESTRICT refuses to remove a subject it
+  // still names, and lets the owner remove it once the holder has cleaned up.
+  @Test
+  void aSubjectCannotBeRemovedWhileAnyHolderNamesIt(PostgreSqlTestContainer database)
+      throws Exception {
+    new TenantIdentityMigrator(database.dataSource()).migrate();
+    String did = "did:fwm:investigation:" + UUID.randomUUID();
+    String holder = "subject_holder_" + UUID.randomUUID().toString().replace("-", "");
+    try (Connection connection = database.dataSource().getConnection();
+        var statement = connection.createStatement()) {
+      statement.execute(
+          "create table public."
+              + holder
+              + " (id bigint primary key, subject_did varchar(512) references identity.subject(did)"
+              + " on delete restrict)");
+      // A holder cannot name a subject nobody registered.
+      assertThrows(
+          SQLException.class,
+          () ->
+              statement.executeUpdate(
+                  "insert into public." + holder + " values (1, '" + did + "')"));
+      insertSubject(connection, did, "investigation", "entity-intelligence");
+      assertEquals(
+          1,
+          statement.executeUpdate("insert into public." + holder + " values (1, '" + did + "')"));
+      SQLException refused =
+          assertThrows(
+              SQLException.class,
+              () ->
+                  statement.executeUpdate(
+                      "delete from identity.subject where did = '" + did + "'"));
+      assertEquals("23503", refused.getSQLState(), "a foreign key violation");
+      assertEquals(1, statement.executeUpdate("delete from public." + holder));
+      assertEquals(
+          1, statement.executeUpdate("delete from identity.subject where did = '" + did + "'"));
+    }
+  }
+
+  @Test
+  void aSubjectDidNamesItsKindAndIsRegisteredOnce(PostgreSqlTestContainer database)
+      throws Exception {
+    new TenantIdentityMigrator(database.dataSource()).migrate();
+    UUID id = UUID.randomUUID();
+    try (Connection connection = database.dataSource().getConnection()) {
+      insertSubject(connection, "did:fwm:investigation:" + id, "investigation", "fei");
+      assertThrows(
+          SQLException.class,
+          () -> insertSubject(connection, "did:fwm:investigation:" + id, "investigation", "fei"));
+      assertThrows(
+          SQLException.class,
+          () -> insertSubject(connection, "did:fwm:population:" + id, "investigation", "fei"));
+      assertThrows(
+          SQLException.class,
+          () -> insertSubject(connection, "did:fwm:investigation:INV-1", "investigation", "fei"));
+      assertThrows(
+          SQLException.class,
+          () ->
+              insertSubject(
+                  connection, "did:fwm:investigation:" + UUID.randomUUID(), "investigation", ""));
+    }
+  }
+
+  @Test
+  void onlyASubjectOwnerRegistersAndRemovesSubjects(PostgreSqlTestContainer database)
+      throws Exception {
+    TenantIdentityMigrator migrator = new TenantIdentityMigrator(database.dataSource());
+    migrator.migrate();
+    String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    String reader = "subject_reader_" + suffix;
+    String owner = "subject_owner_" + suffix;
+    createLoginRole(database, reader);
+    createLoginRole(database, owner);
+    migrator.grantRead(reader);
+    migrator.grantSubjectOwnership(owner);
+
+    String did = "did:fwm:investigation:" + UUID.randomUUID();
+    try (Connection connection = connectAs(database, owner)) {
+      insertSubject(connection, did, "investigation", "entity-intelligence");
+      try (var statement = connection.createStatement()) {
+        assertThrows(
+            SQLException.class,
+            () ->
+                statement.executeUpdate(
+                    "update identity.subject set owner = 'other' where did = '" + did + "'"));
+      }
+    }
+    try (Connection connection = connectAs(database, reader)) {
+      try (var statement = connection.createStatement();
+          var result =
+              statement.executeQuery(
+                  "select count(*) from identity.subject where did = '" + did + "'")) {
+        result.next();
+        assertEquals(1L, result.getLong(1));
+      }
+      assertThrows(
+          SQLException.class,
+          () ->
+              insertSubject(
+                  connection, "did:fwm:investigation:" + UUID.randomUUID(), "investigation", "x"));
+      try (var statement = connection.createStatement()) {
+        assertThrows(
+            SQLException.class,
+            () ->
+                statement.executeUpdate("delete from identity.subject where did = '" + did + "'"));
+      }
+    }
+    try (Connection connection = connectAs(database, owner);
+        var statement = connection.createStatement()) {
+      assertEquals(
+          1, statement.executeUpdate("delete from identity.subject where did = '" + did + "'"));
+    }
+    assertThrows(IllegalArgumentException.class, () -> migrator.grantSubjectOwnership("a;b"));
+  }
+
   // A failed GRANT must report the operation and retain PostgreSQL's error, with no open lock.
   @Test
   void aMissingGranteeReportsTheDatabaseFailureAndRollsBack(PostgreSqlTestContainer database)
@@ -226,6 +341,18 @@ class TenantIdentityMigratorTest {
         result.next();
         return result.getLong(1);
       }
+    }
+  }
+
+  private static void insertSubject(Connection connection, String did, String kind, String owner)
+      throws SQLException {
+    try (var statement =
+        connection.prepareStatement(
+            "insert into identity.subject (did, kind, owner) values (?, ?, ?)")) {
+      statement.setString(1, did);
+      statement.setString(2, kind);
+      statement.setString(3, owner);
+      statement.executeUpdate();
     }
   }
 

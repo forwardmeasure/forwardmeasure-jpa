@@ -23,7 +23,12 @@ package com.forwardmeasure.jpa.tenancy;
  * <p>Unlike a {@link FunctionalSchema}, it belongs to no product. It is created and migrated before
  * any product's own schema, and products reference {@code identity.actor} by foreign key from their
  * own schemas (a cross-schema foreign key inside one PostgreSQL database). Products' runtime roles
- * may only read it; only tenant-access provisioning writes it.
+ * may only read actors; only tenant-access provisioning writes them.
+ *
+ * <p>It also holds the subject registry, {@code identity.subject}: one row per business object a
+ * product owns (an investigation, for one), keyed by its DID. The owning product alone registers
+ * and removes its subjects; every other product's record about one holds a foreign key to it,
+ * {@code ON DELETE RESTRICT}.
  */
 public final class IdentitySchema {
 
