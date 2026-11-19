@@ -60,17 +60,38 @@ public final class TestSubjects {
     return did;
   }
 
+  /**
+   * {@link #registerInvestigation(DataSource, TenantSchema, UUID)} for a tenant database whose
+   * fixtures record themselves in the schema named {@code changelogSchema} (a product's functional
+   * schema, for one).
+   */
+  public static String registerInvestigation(
+      DataSource dataSource, String changelogSchema, UUID investigation) {
+    String did = SubjectDids.investigation(investigation);
+    register(dataSource, changelogSchema, did, SubjectDids.INVESTIGATION, INVESTIGATION_OWNER);
+    return did;
+  }
+
   /** Registers the subject {@code did} of {@code kind}, owned by {@code owner}. */
   public static void register(
       DataSource dataSource, TenantSchema schema, String did, String kind, String owner) {
+    register(dataSource, Objects.requireNonNull(schema, "schema").value(), did, kind, owner);
+  }
+
+  /**
+   * Registers the subject {@code did} of {@code kind}, owned by {@code owner}, recording the
+   * fixture in the schema {@code changelogSchema}.
+   */
+  public static void register(
+      DataSource dataSource, String changelogSchema, String did, String kind, String owner) {
     Objects.requireNonNull(dataSource, "dataSource");
-    Objects.requireNonNull(schema, "schema");
+    Objects.requireNonNull(changelogSchema, "changelogSchema");
     try {
       new LiquibaseMigrationEngine(TestSubjects.class.getClassLoader())
           .migrate(
               new MigrationRequest(
                   dataSource,
-                  DatabaseTarget.schema(schema.value()),
+                  DatabaseTarget.schema(changelogSchema),
                   new MigrationPlan(
                       "forwardmeasure-jpa-test-subjects",
                       LiquibaseMigrationEngine.PROVIDER,
