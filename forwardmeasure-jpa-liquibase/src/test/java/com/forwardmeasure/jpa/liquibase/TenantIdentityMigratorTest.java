@@ -205,7 +205,8 @@ class TenantIdentityMigratorTest {
               () ->
                   statement.executeUpdate(
                       "delete from identity.subject where did = '" + did + "'"));
-      assertEquals("23503", refused.getSQLState(), "a foreign key violation");
+      // ON DELETE RESTRICT: PostgreSQL refuses deleting a held row with restrict_violation.
+      assertEquals("23001", refused.getSQLState(), "a restrict violation");
       assertEquals(1, statement.executeUpdate("delete from public." + holder));
       assertEquals(
           1, statement.executeUpdate("delete from identity.subject where did = '" + did + "'"));
