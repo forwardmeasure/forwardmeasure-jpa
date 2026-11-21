@@ -122,11 +122,10 @@ class KeysetCursorTest {
   }
 
   @Test
-  void aRequestBoundsItsLimit() {
+  void aRequestNeedsAPositiveLimitAndTakesAnyLarger() {
     assertThrows(IllegalArgumentException.class, () -> KeysetPageRequest.first(List.of(), 0));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> KeysetPageRequest.first(List.of(), PageRequest.MAXIMUM_LIMIT + 1));
+    assertEquals(1_001, KeysetPageRequest.first(List.of(), 1_001).limit());
+    assertEquals(Integer.MAX_VALUE, KeysetPageRequest.first(List.of(), Integer.MAX_VALUE).limit());
     assertNull(KeysetPageRequest.first(List.of(), 10).after());
     assertThrows(
         IllegalArgumentException.class,

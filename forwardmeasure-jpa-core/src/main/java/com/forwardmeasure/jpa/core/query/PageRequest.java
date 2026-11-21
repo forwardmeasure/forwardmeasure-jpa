@@ -18,17 +18,20 @@ package com.forwardmeasure.jpa.core.query;
 
 import java.util.List;
 
+/**
+ * A page of a list read by offset. {@code limit} is any positive number of rows: a caller may ask
+ * for as many as it needs, and no page size is refused.
+ */
 public record PageRequest(int offset, int limit, List<SortOrder> sort) {
 
   public static final int DEFAULT_LIMIT = 32;
-  public static final int MAXIMUM_LIMIT = 1_000;
 
   public PageRequest {
     if (offset < 0) {
       throw new IllegalArgumentException("offset must be non-negative");
     }
-    if (limit < 1 || limit > MAXIMUM_LIMIT) {
-      throw new IllegalArgumentException("limit must be between 1 and " + MAXIMUM_LIMIT);
+    if (limit < 1) {
+      throw new IllegalArgumentException("limit must be at least 1");
     }
     sort = sort == null ? List.of() : List.copyOf(sort);
   }

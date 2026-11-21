@@ -125,7 +125,7 @@ public class ActorRepository extends AbstractBaseRepository<Actor, Long> {
    * finds every person. Ordered by display name, then id.
    *
    * @param offset how many matching people to skip
-   * @param limit at most this many people (1 to {@link PageRequest#MAXIMUM_LIMIT})
+   * @param limit at most this many people (any positive number)
    */
   public Page<Actor> findPeopleByNamePrefix(String namePrefix, int offset, int limit) {
     String prefix = namePrefix == null ? "" : namePrefix.strip().toLowerCase(Locale.ROOT);

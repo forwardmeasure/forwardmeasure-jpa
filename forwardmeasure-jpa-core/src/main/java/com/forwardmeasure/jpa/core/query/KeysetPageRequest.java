@@ -20,7 +20,8 @@ import java.util.List;
 
 /**
  * A page of a list read by its keys instead of by offset: the rows that sort after the {@code
- * after} key (or after the {@code afterRow} row), {@code limit} at most.
+ * after} key (or after the {@code afterRow} row), {@code limit} at most (any positive number: no
+ * page size is refused).
  *
  * <p>{@code sort} names the attributes the list is ordered by, each a non-null column (a dotted
  * path through associations is allowed). The entity's identifier is appended as the final,
@@ -33,9 +34,8 @@ public record KeysetPageRequest(
     List<SortOrder> sort, List<String> after, String afterRow, int limit) {
 
   public KeysetPageRequest {
-    if (limit < 1 || limit > PageRequest.MAXIMUM_LIMIT) {
-      throw new IllegalArgumentException(
-          "limit must be between 1 and " + PageRequest.MAXIMUM_LIMIT);
+    if (limit < 1) {
+      throw new IllegalArgumentException("limit must be at least 1");
     }
     if (after != null && afterRow != null) {
       throw new IllegalArgumentException("A page resumes after a key or after a row, not both");
