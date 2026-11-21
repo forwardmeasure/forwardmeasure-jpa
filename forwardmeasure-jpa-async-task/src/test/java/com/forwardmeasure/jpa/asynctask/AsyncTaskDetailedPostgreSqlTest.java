@@ -72,10 +72,9 @@ class AsyncTaskDetailedPostgreSqlTest {
       assertNotNull(created.getUuid());
       assertEquals(AsyncTaskStatus.ACCEPTED, created.getStatus());
       assertEquals("evidence", created.getResourceType());
-      assertEquals(3, created.getMaxAttempts());
       assertNull(created.getIdempotencyKey());
       assertEquals("sha256:request", created.getIdempotencyFingerprint());
-      assertTrue(created.getExpiresAt().isAfter(created.getCreatedAt()));
+      assertNull(created.getExpiresAt(), "a running task has no expiry");
     }
   }
 

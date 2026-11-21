@@ -170,4 +170,31 @@
             <dropSequence sequenceName="async_task_id_seq" />
         </rollback>
     </changeSet>
+
+    <changeSet id="forwardmeasure-jpa-async-task-002" author="forwardmeasure">
+        <comment>
+            A task has no attempt budget and no expiry while it runs: a failed attempt is retried
+            until it succeeds, fails permanently or is cancelled. expires_at is set when a task
+            finishes (its record's retention) and is empty while it runs.
+        </comment>
+        <sql>
+            ALTER TABLE async_task DROP CONSTRAINT chk_async_task_attempts;
+            ALTER TABLE async_task DROP COLUMN max_attempts;
+            ALTER TABLE async_task
+            ADD CONSTRAINT chk_async_task_attempts
+            CHECK (attempt_count &gt;= 0);
+            ALTER TABLE async_task ALTER COLUMN expires_at DROP NOT NULL;
+        </sql>
+        <rollback>
+            <sql>
+                ALTER TABLE async_task DROP CONSTRAINT chk_async_task_attempts;
+                ALTER TABLE async_task ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 2147483647;
+                ALTER TABLE async_task
+                ADD CONSTRAINT chk_async_task_attempts
+                CHECK (attempt_count &gt;= 0 AND max_attempts &gt; 0);
+                UPDATE async_task SET expires_at = 'infinity' WHERE expires_at IS NULL;
+                ALTER TABLE async_task ALTER COLUMN expires_at SET NOT NULL;
+            </sql>
+        </rollback>
+    </changeSet>
 </databaseChangeLog>

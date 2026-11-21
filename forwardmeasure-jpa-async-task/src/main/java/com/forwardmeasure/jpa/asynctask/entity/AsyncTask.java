@@ -66,6 +66,21 @@ public class AsyncTask extends AuditedEntity<Long> {
 
   private static final long serialVersionUID = 1L;
 
+  /**
+   * The longest wait between two attempts. A failed attempt is retried after 30 s, then four times
+   * longer each time, up to this ceiling, for as long as the task is not cancelled: no number of
+   * attempts and no clock ends a task, only a permanent failure, a cancel or a skip.
+   */
+  public static final Duration MAXIMUM_RETRY_DELAY = Duration.ofHours(1);
+
+  private static final Duration FIRST_RETRY_DELAY = Duration.ofSeconds(30);
+
+  /**
+   * The owner of a task that waits for downstream work to report completion. It holds no lease:
+   * nothing reclaims it on a clock; the downstream work completes it.
+   */
+  public static final String DOWNSTREAM_COMPLETION_OWNER = "downstream_completion";
+
   @Id
   @GeneratedValue(generator = "async_task_id_generator", strategy = GenerationType.SEQUENCE)
   @Column(name = "id")
@@ -84,10 +99,6 @@ public class AsyncTask extends AuditedEntity<Long> {
 
   @Column(name = "attempt_count", nullable = false)
   private int attemptCount;
-
-  @Column(name = "max_attempts", nullable = false)
-  @Builder.Default
-  private int maxAttempts = 3;
 
   @Column(name = "next_retry_at")
   private OffsetDateTime nextRetryAt;
@@ -127,8 +138,11 @@ public class AsyncTask extends AuditedEntity<Long> {
   @Column(name = "error_detail")
   private Map<String, Object> errorDetail;
 
-  @NotNull
-  @Column(name = "expires_at", nullable = false)
+  /**
+   * When this task's record may be deleted. Empty while the task runs; set when it finishes, to the
+   * finish time plus its type's retention, unless a later time was already set. Never ends work.
+   */
+  @Column(name = "expires_at")
   private OffsetDateTime expiresAt;
 
   @Column(name = "started_at")
@@ -185,10 +199,7 @@ public class AsyncTask extends AuditedEntity<Long> {
   }
 
   public boolean isRetryable() {
-    return status == AsyncTaskStatus.ACCEPTED
-        && attemptCount > 0
-        && attemptCount < maxAttempts
-        && nextRetryAt != null;
+    return status == AsyncTaskStatus.ACCEPTED && attemptCount > 0 && nextRetryAt != null;
   }
 
   public void markProcessing() {
@@ -197,9 +208,6 @@ public class AsyncTask extends AuditedEntity<Long> {
 
   public void markProcessing(String owner, OffsetDateTime leaseExpiresAt) {
     requireStatus(AsyncTaskStatus.ACCEPTED, "start processing");
-    if (attemptCount >= maxAttempts) {
-      throw new IllegalStateException("Task has exhausted its maximum attempts");
-    }
     status = AsyncTaskStatus.PROCESSING;
     attemptCount++;
     nextRetryAt = null;
@@ -216,7 +224,7 @@ public class AsyncTask extends AuditedEntity<Long> {
   public void markCompleted(Map<String, Object> payload) {
     requireStatus(AsyncTaskStatus.PROCESSING, "complete");
     status = AsyncTaskStatus.COMPLETED;
-    completedAt = now();
+    finish();
     resultPayload = copy(payload);
     resultUri = null;
     clearProcessingLease();
@@ -229,7 +237,7 @@ public class AsyncTask extends AuditedEntity<Long> {
       throw new IllegalArgumentException("uri must not be blank");
     }
     status = AsyncTaskStatus.COMPLETED;
-    completedAt = now();
+    finish();
     resultUri = uri;
     resultPayload = null;
     clearProcessingLease();
@@ -259,8 +267,8 @@ public class AsyncTask extends AuditedEntity<Long> {
     progress.putIfAbsent("records_materialized", 0L);
     progress.putIfAbsent("work_units_completed", 0L);
     progressPayload = progress;
-    processingOwner = "downstream_completion";
-    processingLeaseExpiresAt = expiresAt;
+    processingOwner = DOWNSTREAM_COMPLETION_OWNER;
+    processingLeaseExpiresAt = null;
 
     long expected = numberValue(progress.get("work_units_expected"), -1L);
     long completed = numberValue(progress.get("work_units_completed"), 0L);
@@ -270,50 +278,73 @@ public class AsyncTask extends AuditedEntity<Long> {
     }
   }
 
+  /**
+   * Records a failed attempt and schedules the next one. A failure is retried until it succeeds or
+   * the task is cancelled; a failure that can never succeed is {@link #markFailedPermanently}.
+   */
   public void markFailed(String code, String summary, Map<String, Object> detail) {
     markFailed(code, summary, detail, null);
   }
 
+  /**
+   * Records a failed attempt and schedules the next one after {@code retryDelay}, or after the
+   * growing default delay when it is {@code null}.
+   */
   public void markFailed(
       String code, String summary, Map<String, Object> detail, Duration retryDelay) {
     requireStatus(AsyncTaskStatus.PROCESSING, "fail");
     if (retryDelay != null && retryDelay.isNegative()) {
       throw new IllegalArgumentException("retryDelay must not be negative");
     }
+    recordFailure(code, summary, detail);
+    nextRetryAt = now().plus(retryDelay == null ? defaultRetryDelay(attemptCount) : retryDelay);
+    status = AsyncTaskStatus.ACCEPTED;
+  }
+
+  /** Ends the task as failed: the failure is one no further attempt can change. */
+  public void markFailedPermanently(String code, String summary, Map<String, Object> detail) {
+    requireStatus(AsyncTaskStatus.PROCESSING, "fail");
+    recordFailure(code, summary, detail);
+    nextRetryAt = null;
+    status = AsyncTaskStatus.FAILED;
+    finish();
+  }
+
+  private void recordFailure(String code, String summary, Map<String, Object> detail) {
     errorCode = code;
     errorMessage = summary;
     errorDetail = copy(detail);
     clearProcessingLease();
+  }
 
-    if (attemptCount < maxAttempts) {
-      Duration delay =
-          retryDelay == null
-              ? Duration.ofSeconds((long) (30 * Math.pow(4, Math.max(0, attemptCount - 1))))
-              : retryDelay;
-      nextRetryAt = now().plus(delay);
-      status = AsyncTaskStatus.ACCEPTED;
-    } else {
-      status = AsyncTaskStatus.FAILED;
-      completedAt = now();
+  /** 30 s after the first attempt, four times longer after each further one, at most an hour. */
+  static Duration defaultRetryDelay(int attempts) {
+    Duration delay = FIRST_RETRY_DELAY;
+    for (int attempt = 1;
+        attempt < attempts && delay.compareTo(MAXIMUM_RETRY_DELAY) < 0;
+        attempt++) {
+      delay = delay.multipliedBy(4);
     }
+    return delay.compareTo(MAXIMUM_RETRY_DELAY) < 0 ? delay : MAXIMUM_RETRY_DELAY;
   }
 
   public void markCancelled() {
     requireActive("cancel");
     status = AsyncTaskStatus.CANCELLED;
-    completedAt = now();
+    finish();
     clearProcessingLease();
   }
 
   public void markSkipped() {
     requireActive("skip");
     status = AsyncTaskStatus.SKIPPED;
-    completedAt = now();
+    finish();
     clearProcessingLease();
   }
 
   public boolean processingLeaseExpired(OffsetDateTime timestamp) {
     return status == AsyncTaskStatus.PROCESSING
+        && !DOWNSTREAM_COMPLETION_OWNER.equals(processingOwner)
         && (processingLeaseExpiresAt == null || !processingLeaseExpiresAt.isAfter(timestamp));
   }
 
@@ -325,6 +356,17 @@ public class AsyncTask extends AuditedEntity<Long> {
     }
     processingLeaseExpiresAt = leaseExpiresAt;
     return true;
+  }
+
+  /** Stamps the finish time and keeps the record for its type's retention from then. */
+  private void finish() {
+    completedAt = now();
+    if (taskType != null) {
+      OffsetDateTime retainedUntil = completedAt.plusSeconds(taskType.retentionSeconds());
+      if (expiresAt == null || expiresAt.isBefore(retainedUntil)) {
+        expiresAt = retainedUntil;
+      }
+    }
   }
 
   private void clearProcessingLease() {

@@ -87,7 +87,12 @@ public interface AsyncTaskService extends AuditedEntityService<AsyncTask, Long> 
 
   Optional<AsyncTask> markProgress(UUID taskId, Map<String, Object> payload);
 
+  /** Records a failed attempt; the task is retried until it succeeds or is cancelled. */
   Optional<AsyncTask> markFailed(
+      UUID taskId, String errorCode, String errorSummary, Map<String, Object> errorDetail);
+
+  /** Ends the task as failed: a failure no further attempt can change. */
+  Optional<AsyncTask> markFailedPermanently(
       UUID taskId, String errorCode, String errorSummary, Map<String, Object> errorDetail);
 
   Optional<AsyncTask> markFailed(

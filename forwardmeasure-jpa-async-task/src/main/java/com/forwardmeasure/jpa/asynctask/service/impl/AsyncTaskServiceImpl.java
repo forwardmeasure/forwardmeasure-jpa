@@ -28,7 +28,6 @@ import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 import java.time.Duration;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -140,9 +139,6 @@ public class AsyncTaskServiceImpl
             .resourceType(requiredType.resourceType())
             .taskResourceId(resourceId)
             .status(AsyncTaskStatus.ACCEPTED)
-            .maxAttempts(requiredType.defaultMaxAttempts())
-            .expiresAt(
-                OffsetDateTime.now(ZoneOffset.UTC).plusSeconds(requiredType.defaultExpirySeconds()))
             .actor(actor)
             .idempotencyKey(normalize(idempotencyKey))
             .idempotencyFingerprint(normalize(idempotencyFingerprint))
@@ -215,6 +211,12 @@ public class AsyncTaskServiceImpl
       Duration retryDelay) {
     return update(
         taskId, task -> task.markFailed(errorCode, errorSummary, errorDetail, retryDelay));
+  }
+
+  @Override
+  public Optional<AsyncTask> markFailedPermanently(
+      UUID taskId, String errorCode, String errorSummary, Map<String, Object> errorDetail) {
+    return update(taskId, task -> task.markFailedPermanently(errorCode, errorSummary, errorDetail));
   }
 
   @Override

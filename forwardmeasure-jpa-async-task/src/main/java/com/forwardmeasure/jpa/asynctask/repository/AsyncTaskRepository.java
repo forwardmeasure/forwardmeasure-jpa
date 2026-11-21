@@ -96,6 +96,11 @@ public class AsyncTaskRepository extends AbstractAuditedEntityRepository<AsyncTa
         .select(task)
         .where(
             builder.equal(task.get(AsyncTask_.status), AsyncTaskStatus.PROCESSING),
+            // A task waiting for downstream completion holds no lease: no clock reclaims it.
+            builder.or(
+                builder.isNull(task.get(AsyncTask_.processingOwner)),
+                builder.notEqual(
+                    task.get(AsyncTask_.processingOwner), AsyncTask.DOWNSTREAM_COMPLETION_OWNER)),
             builder.or(
                 builder.isNull(task.get(AsyncTask_.processingLeaseExpiresAt)),
                 builder.lessThanOrEqualTo(task.get(AsyncTask_.processingLeaseExpiresAt), now())));
