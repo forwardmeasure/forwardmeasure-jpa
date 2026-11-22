@@ -68,17 +68,12 @@ class ActorTest {
   }
 
   @Test
-  void normalizesADisplayNameAndRefusesOneTooLongForItsColumn() {
+  void normalizesADisplayNameOfAnyLength() {
     assertEquals("Ada Lovelace", Actor.normalizeDisplayName("  Ada Lovelace \n"));
     assertNull(Actor.normalizeDisplayName(null));
     assertNull(Actor.normalizeDisplayName(" \t "));
-    String longest = "a".repeat(Actor.DISPLAY_NAME_MAX_LENGTH);
-    assertEquals(longest, Actor.normalizeDisplayName(" " + longest + " "));
-    IllegalArgumentException tooLong =
-        assertThrows(
-            IllegalArgumentException.class, () -> Actor.normalizeDisplayName(longest + "a"));
-    assertEquals(
-        "An actor's display name is at most 512 characters, not 513", tooLong.getMessage());
+    String long_ = "a".repeat(5_000);
+    assertEquals(long_, Actor.normalizeDisplayName(" " + long_ + " "));
   }
 
   @Test

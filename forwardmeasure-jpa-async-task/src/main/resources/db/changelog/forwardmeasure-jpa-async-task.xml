@@ -197,4 +197,14 @@
             </sql>
         </rollback>
     </changeSet>
+    <changeSet id="forwardmeasure-jpa-async-task-003-caller-values-as-text" author="forwardmeasure">
+        <comment>A caller's idempotency key, its fingerprint, the worker that holds a task and a
+            failure's code are values no length rule of the data bounds, so they are text, not
+            VARCHAR(n) (forwardmeasure-platform docs/limits-sweep-2026-11-21.md). status stays an
+            enum's name; task_type and resource_type are names the application registers.</comment>
+        <modifyDataType tableName="async_task" columnName="idempotency_key" newDataType="TEXT" />
+        <modifyDataType tableName="async_task" columnName="idempotency_fingerprint" newDataType="TEXT" />
+        <modifyDataType tableName="async_task" columnName="processing_owner" newDataType="TEXT" />
+        <modifyDataType tableName="async_task" columnName="error_code" newDataType="TEXT" />
+    </changeSet>
 </databaseChangeLog>

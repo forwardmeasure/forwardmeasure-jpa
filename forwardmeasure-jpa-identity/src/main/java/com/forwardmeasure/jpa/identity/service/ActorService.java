@@ -32,9 +32,6 @@ public interface ActorService extends AbstractBaseService<Actor, Long> {
   /**
    * Creates and persists an enabled actor with its display name ({@link
    * Actor#normalizeDisplayName}: stripped, {@code null} when blank).
-   *
-   * @throws IllegalArgumentException when the display name is longer than {@link
-   *     Actor#DISPLAY_NAME_MAX_LENGTH}
    */
   Actor create(
       String identityProvider,
@@ -47,8 +44,6 @@ public interface ActorService extends AbstractBaseService<Actor, Long> {
    * Sets the display name ({@link Actor#normalizeDisplayName}) of the actor with this identity.
    *
    * @return the actor, or empty when no actor has this identity
-   * @throws IllegalArgumentException when the display name is longer than {@link
-   *     Actor#DISPLAY_NAME_MAX_LENGTH}
    */
   Optional<Actor> updateDisplayName(
       String identityProvider, String subjectIdentifier, String displayName);

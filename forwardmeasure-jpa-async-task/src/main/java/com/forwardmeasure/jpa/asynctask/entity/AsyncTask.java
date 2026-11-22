@@ -128,7 +128,7 @@ public class AsyncTask extends AuditedEntity<Long> {
   @Column(name = "input_payload_json")
   private Map<String, Object> inputPayload;
 
-  @Column(name = "error_code", length = 100)
+  @Column(name = "error_code")
   private String errorCode;
 
   @Column(name = "error_message")
@@ -151,16 +151,16 @@ public class AsyncTask extends AuditedEntity<Long> {
   @Column(name = "completed_at")
   private OffsetDateTime completedAt;
 
-  @Column(name = "processing_owner", length = 255)
+  @Column(name = "processing_owner")
   private String processingOwner;
 
   @Column(name = "processing_lease_expires_at")
   private OffsetDateTime processingLeaseExpiresAt;
 
-  @Column(name = "idempotency_key", length = 255)
+  @Column(name = "idempotency_key")
   private String idempotencyKey;
 
-  @Column(name = "idempotency_fingerprint", length = 255)
+  @Column(name = "idempotency_fingerprint")
   private String idempotencyFingerprint;
 
   @Column(name = "dispatch_topic_path", length = 255)

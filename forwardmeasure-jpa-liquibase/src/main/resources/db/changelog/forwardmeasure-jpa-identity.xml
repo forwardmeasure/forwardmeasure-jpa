@@ -171,4 +171,12 @@
             <dropTable tableName="subject" />
         </rollback>
     </changeSet>
+    <changeSet id="forwardmeasure-jpa-identity-005-display-name-as-text" author="forwardmeasure">
+        <comment>An actor's display name is a person's or component's name: no length rule of the
+            data sets 512 characters, so it is text (forwardmeasure-platform
+            docs/limits-sweep-2026-11-21.md). The identifiers beside it keep their data's own
+            bounds: subject_identifier (an OpenID Connect sub, at most 255 ASCII characters), email
+            (at most 254), identity_type (an enum).</comment>
+        <modifyDataType tableName="actor" columnName="display_name" newDataType="TEXT" />
+    </changeSet>
 </databaseChangeLog>
