@@ -24,9 +24,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.forwardmeasure.jpa.asynctask.entity.AsyncTask;
+import com.forwardmeasure.jpa.asynctask.model.AsyncTaskRetryPolicy;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskStatus;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskType;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskTypeDefinition;
+import com.forwardmeasure.platform.retry.DependencyRetry;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -51,33 +53,104 @@ class AsyncTaskLifecycleTest {
     assertNull(task.getNextRetryAt());
   }
 
+  /** Three attempts and the store's own back-off, set through the variables. */
+  private static final AsyncTaskRetryPolicy THREE_ATTEMPTS =
+      AsyncTaskRetryPolicy.fromEnvironment(Map.of(DependencyRetry.ATTEMPTS, "3"));
+
   @Test
-  void aFailureIsRetriedWithNoAttemptCount() {
+  void aDependencyFailureIsAttemptedUpToTheSettingsAttemptsThenEndsFailedTyped() {
     AsyncTask task = task();
-    for (int attempt = 1; attempt <= 50; attempt++) {
+    for (int attempt = 1; attempt <= 2; attempt++) {
       task.markProcessing();
-      task.markFailed("TEMPORARY", "Retry", Map.of("attempt", attempt), Duration.ZERO);
+      task.markFailed(
+          "STORAGE_UNAVAILABLE",
+          "Retry",
+          Map.of("attempt", attempt),
+          Duration.ZERO,
+          THREE_ATTEMPTS);
 
       assertEquals(AsyncTaskStatus.ACCEPTED, task.getStatus());
       assertTrue(task.isRetryable());
       assertNotNull(task.getNextRetryAt());
       assertNull(task.getProcessingOwner());
     }
-    assertEquals(50, task.getAttemptCount());
+    task.markProcessing();
+    task.markFailed(
+        "STORAGE_UNAVAILABLE",
+        "Storage did not answer",
+        Map.of("attempt", 3),
+        null,
+        THREE_ATTEMPTS);
+
+    assertEquals(AsyncTaskStatus.FAILED, task.getStatus());
+    assertTrue(task.isDependencyUnavailable());
+    assertFalse(task.isRetryable());
+    assertNull(task.getNextRetryAt());
+    assertNotNull(task.getCompletedAt());
+    assertEquals(AsyncTaskRetryPolicy.DEPENDENCY_UNAVAILABLE, task.getErrorCode());
+    assertEquals("Storage did not answer", task.getErrorMessage());
+    assertEquals(
+        Map.of("attempt", 3, "failed_code", "STORAGE_UNAVAILABLE", "attempts", 3),
+        task.getErrorDetail());
+  }
+
+  @Test
+  void aResumedTaskIsDueAtOnceWithAWholeNewSetOfAttemptsAndCompletesOnceTheDependencyAnswers() {
+    AsyncTask task = task();
+    for (int attempt = 1; attempt <= 3; attempt++) {
+      task.markProcessing();
+      task.markFailed("STORAGE_UNAVAILABLE", "Retry", Map.of(), Duration.ZERO, THREE_ATTEMPTS);
+    }
+    assertTrue(task.isDependencyUnavailable());
+
+    task.resume();
+
+    assertEquals(AsyncTaskStatus.ACCEPTED, task.getStatus());
+    assertEquals(0, task.getAttemptCount());
+    assertFalse(task.getNextRetryAt().isAfter(now()));
+    assertNull(task.getCompletedAt());
+    assertNull(task.getExpiresAt());
+    for (int attempt = 1; attempt <= 2; attempt++) {
+      task.markProcessing();
+      task.markFailed("STORAGE_UNAVAILABLE", "Retry", Map.of(), Duration.ZERO, THREE_ATTEMPTS);
+      assertEquals(AsyncTaskStatus.ACCEPTED, task.getStatus());
+    }
+    task.markProcessing();
+    task.markCompleted(Map.of("stored", true));
+    assertEquals(AsyncTaskStatus.COMPLETED, task.getStatus());
+  }
+
+  @Test
+  void onlyATaskWhoseDependencyWasUnavailableCanBeResumed() {
+    AsyncTask permanent = task();
+    permanent.markProcessing();
+    permanent.markFailedPermanently("INVALID_INPUT", "Refused", Map.of());
+    assertThrows(IllegalStateException.class, permanent::resume);
+
+    AsyncTask completed = task();
+    completed.markProcessing();
+    completed.markCompleted(Map.of());
+    assertThrows(IllegalStateException.class, completed::resume);
+
+    AsyncTask running = task();
+    running.markProcessing();
+    assertThrows(IllegalStateException.class, running::resume);
   }
 
   @Test
   void theBackOffGrowsToItsCeilingAndNeverOverflows() {
+    var manyAttempts =
+        AsyncTaskRetryPolicy.fromEnvironment(Map.of(DependencyRetry.ATTEMPTS, "1000"));
     AsyncTask task = task();
     for (int attempt = 1; attempt <= 200; attempt++) {
       task.markProcessing();
-      task.markFailed("TEMPORARY", "Retry", Map.of());
+      task.markFailed("TEMPORARY", "Retry", Map.of(), null, manyAttempts);
     }
 
+    Duration ceiling = AsyncTaskRetryPolicy.DEFAULT_BACKOFF.maximum();
     assertEquals(AsyncTaskStatus.ACCEPTED, task.getStatus());
-    assertTrue(
-        task.getNextRetryAt().isAfter(now().plus(AsyncTask.MAXIMUM_RETRY_DELAY).minusSeconds(5)));
-    assertFalse(task.getNextRetryAt().isAfter(now().plus(AsyncTask.MAXIMUM_RETRY_DELAY)));
+    assertTrue(task.getNextRetryAt().isAfter(now().plus(ceiling).minusSeconds(5)));
+    assertFalse(task.getNextRetryAt().isAfter(now().plus(ceiling)));
   }
 
   @Test
@@ -326,7 +399,7 @@ class AsyncTaskLifecycleTest {
   }
 
   @Test
-  void aRetryNeedsAnEarlierAttemptAndAScheduledRetryAndNoAttemptBudget() {
+  void aRetryNeedsAnEarlierAttemptAndAScheduledRetry() {
     AsyncTask task = task();
     task.setNextRetryAt(now());
     assertFalse(task.isRetryable(), "an unattempted task is not a retry");
@@ -336,7 +409,7 @@ class AsyncTaskLifecycleTest {
     assertFalse(task.isRetryable(), "no retry has been scheduled");
     task.setNextRetryAt(now());
     task.setAttemptCount(Integer.MAX_VALUE);
-    assertTrue(task.isRetryable(), "no number of attempts ends a task");
+    assertTrue(task.isRetryable(), "the attempts are bounded when an attempt fails, not here");
   }
 
   @Test

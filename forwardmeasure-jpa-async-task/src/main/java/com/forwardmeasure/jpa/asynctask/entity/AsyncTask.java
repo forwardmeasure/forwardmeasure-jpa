@@ -18,6 +18,7 @@ package com.forwardmeasure.jpa.asynctask.entity;
 
 import com.forwardmeasure.jpa.asynctask.converter.AsyncTaskStatusConverter;
 import com.forwardmeasure.jpa.asynctask.converter.AsyncTaskTypeConverter;
+import com.forwardmeasure.jpa.asynctask.model.AsyncTaskRetryPolicy;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskStatus;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskType;
 import com.forwardmeasure.jpa.core.entity.AuditedEntity;
@@ -65,15 +66,6 @@ import org.hibernate.type.SqlTypes;
 public class AsyncTask extends AuditedEntity<Long> {
 
   private static final long serialVersionUID = 1L;
-
-  /**
-   * The longest wait between two attempts. A failed attempt is retried after 30 s, then four times
-   * longer each time, up to this ceiling, for as long as the task is not cancelled: no number of
-   * attempts and no clock ends a task, only a permanent failure, a cancel or a skip.
-   */
-  public static final Duration MAXIMUM_RETRY_DELAY = Duration.ofHours(1);
-
-  private static final Duration FIRST_RETRY_DELAY = Duration.ofSeconds(30);
 
   /**
    * The owner of a task that waits for downstream work to report completion. It holds no lease:
@@ -279,26 +271,84 @@ public class AsyncTask extends AuditedEntity<Long> {
   }
 
   /**
-   * Records a failed attempt and schedules the next one. A failure is retried until it succeeds or
-   * the task is cancelled; a failure that can never succeed is {@link #markFailedPermanently}.
+   * Records an attempt that failed for a reason a later attempt may not meet (a dependency failing
+   * or unreachable), with this process's {@link AsyncTaskRetryPolicy#configured() retry policy}. A
+   * failure that can never succeed is {@link #markFailedPermanently}.
    */
   public void markFailed(String code, String summary, Map<String, Object> detail) {
     markFailed(code, summary, detail, null);
   }
 
   /**
-   * Records a failed attempt and schedules the next one after {@code retryDelay}, or after the
-   * growing default delay when it is {@code null}.
+   * As {@link #markFailed(String, String, Map)}, scheduling the next attempt after {@code
+   * retryDelay}, or after the policy's back-off when it is {@code null}.
    */
   public void markFailed(
       String code, String summary, Map<String, Object> detail, Duration retryDelay) {
+    markFailed(code, summary, detail, retryDelay, AsyncTaskRetryPolicy.configured());
+  }
+
+  /**
+   * Records an attempt that failed for a reason a later attempt may not meet. Before the policy's
+   * last attempt the task is scheduled again, after {@code retryDelay} or, when it is {@code null},
+   * after the policy's back-off. After the last it ends failed with {@link
+   * AsyncTaskRetryPolicy#DEPENDENCY_UNAVAILABLE}: the attempt's own code, summary and detail are
+   * kept in its detail ({@code failed_code}, {@code attempts}), and a person may {@link #resume}
+   * it.
+   */
+  public void markFailed(
+      String code,
+      String summary,
+      Map<String, Object> detail,
+      Duration retryDelay,
+      AsyncTaskRetryPolicy policy) {
     requireStatus(AsyncTaskStatus.PROCESSING, "fail");
     if (retryDelay != null && retryDelay.isNegative()) {
       throw new IllegalArgumentException("retryDelay must not be negative");
     }
+    if (policy == null) throw new IllegalArgumentException("policy must not be null");
+    if (attemptCount >= policy.attempts()) {
+      Map<String, Object> exhausted = new LinkedHashMap<>();
+      if (detail != null) exhausted.putAll(detail);
+      exhausted.put("failed_code", code);
+      exhausted.put("attempts", attemptCount);
+      recordFailure(AsyncTaskRetryPolicy.DEPENDENCY_UNAVAILABLE, summary, exhausted);
+      nextRetryAt = null;
+      status = AsyncTaskStatus.FAILED;
+      finish();
+      return;
+    }
     recordFailure(code, summary, detail);
-    nextRetryAt = now().plus(retryDelay == null ? defaultRetryDelay(attemptCount) : retryDelay);
+    nextRetryAt = now().plus(retryDelay == null ? policy.delayAfter(attemptCount) : retryDelay);
     status = AsyncTaskStatus.ACCEPTED;
+  }
+
+  /** Whether the task ended failed after its last attempt failed on a dependency. */
+  public boolean isDependencyUnavailable() {
+    return status == AsyncTaskStatus.FAILED
+        && AsyncTaskRetryPolicy.DEPENDENCY_UNAVAILABLE.equals(errorCode);
+  }
+
+  /**
+   * Resumes a task that ended failed after its last attempt failed on a dependency: it is accepted
+   * again and due at once, with a whole new set of attempts. Its last failure stays recorded until
+   * the next attempt reports. Any other task cannot be resumed.
+   *
+   * @throws IllegalStateException when the task did not end {@link #isDependencyUnavailable()}
+   */
+  public void resume() {
+    if (!isDependencyUnavailable()) {
+      throw new IllegalStateException(
+          "Cannot resume task in state "
+              + status
+              + (errorCode == null ? "" : " (" + errorCode + ")")
+              + "; only a task whose dependency was unavailable can be resumed");
+    }
+    status = AsyncTaskStatus.ACCEPTED;
+    attemptCount = 0;
+    nextRetryAt = now();
+    completedAt = null;
+    expiresAt = null;
   }
 
   /** Ends the task as failed: the failure is one no further attempt can change. */
@@ -315,17 +365,6 @@ public class AsyncTask extends AuditedEntity<Long> {
     errorMessage = summary;
     errorDetail = copy(detail);
     clearProcessingLease();
-  }
-
-  /** 30 s after the first attempt, four times longer after each further one, at most an hour. */
-  static Duration defaultRetryDelay(int attempts) {
-    Duration delay = FIRST_RETRY_DELAY;
-    for (int attempt = 1;
-        attempt < attempts && delay.compareTo(MAXIMUM_RETRY_DELAY) < 0;
-        attempt++) {
-      delay = delay.multipliedBy(4);
-    }
-    return delay.compareTo(MAXIMUM_RETRY_DELAY) < 0 ? delay : MAXIMUM_RETRY_DELAY;
   }
 
   public void markCancelled() {

@@ -17,6 +17,7 @@
 package com.forwardmeasure.jpa.asynctask.service.impl;
 
 import com.forwardmeasure.jpa.asynctask.entity.AsyncTask;
+import com.forwardmeasure.jpa.asynctask.model.AsyncTaskRetryPolicy;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskStatus;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskType;
 import com.forwardmeasure.jpa.asynctask.repository.AsyncTaskRepository;
@@ -42,9 +43,23 @@ public class AsyncTaskServiceImpl
     extends AuditedEntityServiceImpl<AsyncTask, Long, AsyncTaskRepository>
     implements AsyncTaskService {
 
+  private final AsyncTaskRetryPolicy retryPolicy;
+
+  /**
+   * The service, with this process's retry policy ({@link AsyncTaskRetryPolicy#configured()}), read
+   * when the service is made, so a value that cannot be used stops the service from starting.
+   *
+   * @throws com.forwardmeasure.platform.retry.RetrySettingRefused naming the variable
+   */
   @Inject
   public AsyncTaskServiceImpl(AsyncTaskRepository repository) {
+    this(repository, AsyncTaskRetryPolicy.configured());
+  }
+
+  /** The service, with {@code retryPolicy}. */
+  public AsyncTaskServiceImpl(AsyncTaskRepository repository, AsyncTaskRetryPolicy retryPolicy) {
     super(repository);
+    this.retryPolicy = Objects.requireNonNull(retryPolicy, "retryPolicy");
   }
 
   @Override
@@ -210,7 +225,8 @@ public class AsyncTaskServiceImpl
       Map<String, Object> errorDetail,
       Duration retryDelay) {
     return update(
-        taskId, task -> task.markFailed(errorCode, errorSummary, errorDetail, retryDelay));
+        taskId,
+        task -> task.markFailed(errorCode, errorSummary, errorDetail, retryDelay, retryPolicy));
   }
 
   @Override
@@ -233,6 +249,11 @@ public class AsyncTaskServiceImpl
               return extended;
             })
         .orElse(false);
+  }
+
+  @Override
+  public Optional<AsyncTask> resume(UUID taskId) {
+    return update(taskId, AsyncTask::resume);
   }
 
   @Override
