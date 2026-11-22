@@ -332,7 +332,10 @@ public class AsyncTask extends AuditedEntity<Long> {
   /**
    * Resumes a task that ended failed after its last attempt failed on a dependency: it is accepted
    * again and due at once, with a whole new set of attempts. Its last failure stays recorded until
-   * the next attempt reports. Any other task cannot be resumed.
+   * the next attempt reports. An expiry the task was stored with (one later than its finish plus
+   * its type's retention, or any expiry of a task with no type) is kept; the retention its finish
+   * set is dropped, so the task has no expiry of its own while it runs again. Any other task cannot
+   * be resumed.
    *
    * @throws IllegalStateException when the task did not end {@link #isDependencyUnavailable()}
    */
@@ -344,11 +347,26 @@ public class AsyncTask extends AuditedEntity<Long> {
               + (errorCode == null ? "" : " (" + errorCode + ")")
               + "; only a task whose dependency was unavailable can be resumed");
     }
+    if (!expiryWasStoredWithTheTask()) {
+      expiresAt = null;
+    }
     status = AsyncTaskStatus.ACCEPTED;
     attemptCount = 0;
     nextRetryAt = now();
     completedAt = null;
-    expiresAt = null;
+  }
+
+  /**
+   * Whether the expiry is one the task was stored with rather than the retention its finish set.
+   * {@link #finish()} keeps an expiry later than the finish plus the retention and otherwise sets
+   * exactly that sum, so an expiry later than the sum was stored with the task. An earlier stored
+   * expiry that the finish replaced is never needed again: the next finish is later still, and
+   * expired records are deleted only once finished.
+   */
+  private boolean expiryWasStoredWithTheTask() {
+    if (expiresAt == null) return false;
+    if (taskType == null || completedAt == null) return true;
+    return expiresAt.isAfter(completedAt.plusSeconds(taskType.retentionSeconds()));
   }
 
   /** Ends the task as failed: the failure is one no further attempt can change. */

@@ -201,6 +201,36 @@ class AsyncTaskLifecycleTest {
   }
 
   @Test
+  void aResumedTaskKeepsAnExpiryItWasStoredWithAndDropsOnlyItsRetention() {
+    OffsetDateTime kept = OffsetDateTime.parse("9999-12-31T23:59:59Z");
+    AsyncTask pinned =
+        AsyncTask.builder()
+            .taskType(RETAINED)
+            .status(AsyncTaskStatus.ACCEPTED)
+            .expiresAt(kept)
+            .build();
+    AsyncTask retained =
+        AsyncTask.builder().taskType(RETAINED).status(AsyncTaskStatus.ACCEPTED).build();
+    AsyncTask untyped =
+        AsyncTask.builder().status(AsyncTaskStatus.ACCEPTED).expiresAt(kept).build();
+    for (AsyncTask task : new AsyncTask[] {pinned, retained, untyped}) {
+      for (int attempt = 1; attempt <= 3; attempt++) {
+        task.markProcessing();
+        task.markFailed("STORAGE_UNAVAILABLE", "Retry", Map.of(), Duration.ZERO, THREE_ATTEMPTS);
+      }
+      task.resume();
+    }
+
+    assertEquals(kept, pinned.getExpiresAt());
+    assertEquals(kept, untyped.getExpiresAt());
+    assertNull(retained.getExpiresAt());
+
+    pinned.markProcessing();
+    pinned.markCompleted(Map.of());
+    assertEquals(kept, pinned.getExpiresAt());
+  }
+
+  @Test
   void computesDefaultRetryDelayAndRejectsNegativeDelay() {
     AsyncTask task = task();
     task.markProcessing();
