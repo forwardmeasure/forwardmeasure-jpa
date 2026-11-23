@@ -42,7 +42,8 @@ class KeysetCursorTest {
 
     assertEquals(KEY, KeysetCursor.decode("investigations|status=OPEN", cursor));
     assertTrue(cursor.matches("[A-Za-z0-9_-]+"), () -> "base64url without padding: " + cursor);
-    assertEquals(1, Base64.getUrlDecoder().decode(cursor)[0]);
+    // Version 2: 32-bit lengths. The earlier 16-bit encoding (version 1) is refused.
+    assertEquals(2, Base64.getUrlDecoder().decode(cursor)[0]);
   }
 
   @Test
@@ -103,11 +104,10 @@ class KeysetCursorTest {
   }
 
   @Test
-  void aCursorAlreadyIssuedForAShortKeyRemainsUsable() {
-    String previous = "AZsWtE0OClysAAIACGFyY2hpdmVkAAI0Mg";
-    var key = List.of("archived", "42");
-    assertEquals(key, KeysetCursor.decode("documents", previous));
-    assertEquals(previous, KeysetCursor.encode("documents", key));
+  void aCursorInTheEarlierSixteenBitEncodingIsRefused() {
+    String earlier = "AZsWtE0OClysAAIACGFyY2hpdmVkAAI0Mg";
+    assertThrows(
+        InvalidKeysetCursorException.class, () -> KeysetCursor.decode("documents", earlier));
   }
 
   @Test

@@ -31,8 +31,8 @@ import java.util.Objects;
 /**
  * The opaque cursor a REST list hands out for a {@link KeysetPage#next()} key (the platform's
  * paging-v1 cursor): base64url, without padding, of a version, a digest of the list's scope, and
- * the key's values. Version 1 carries unsigned 16-bit lengths. Keys with more values or larger
- * UTF-8 fields use version 2 with 32-bit lengths. Previously issued cursors keep their encoding.
+ * the key's values, each length a 32-bit integer, so a key of any size and any number of values
+ * travels whole.
  *
  * <p>The scope names the list and the filters it was read with, for example {@code
  * "investigations|status=OPEN"}. A cursor decodes only under the scope it was issued for, so a
@@ -42,8 +42,7 @@ import java.util.Objects;
  */
 public final class KeysetCursor {
 
-  private static final byte SHORT_FIELDS = 1;
-  private static final byte WIDE_FIELDS = 2;
+  private static final byte VERSION = 2;
   private static final int SCOPE_DIGEST_BYTES = 8;
 
   private KeysetCursor() {}
@@ -58,21 +57,18 @@ public final class KeysetCursor {
       throw new IllegalArgumentException("A page key has at least the identifier");
     }
     List<byte[]> values = new ArrayList<>(key.size());
-    boolean wide = key.size() > 0xFFFF;
     long valueBytes = 0;
     for (String value : key) {
       byte[] bytes = Objects.requireNonNull(value, "key value").getBytes(StandardCharsets.UTF_8);
       values.add(bytes);
       valueBytes += bytes.length;
-      wide |= bytes.length > 0xFFFF;
     }
-    int fieldWidth = wide ? Integer.BYTES : Short.BYTES;
-    long headerBytes = 1L + SCOPE_DIGEST_BYTES + (1L + values.size()) * fieldWidth;
+    long headerBytes = 1L + SCOPE_DIGEST_BYTES + (1L + values.size()) * Integer.BYTES;
     ByteBuffer buffer = ByteBuffer.allocate(Math.toIntExact(headerBytes + valueBytes));
-    buffer.put(wide ? WIDE_FIELDS : SHORT_FIELDS).put(scopeDigest(scope));
-    putLength(buffer, wide, values.size());
+    buffer.put(VERSION).put(scopeDigest(scope));
+    buffer.putInt(values.size());
     for (byte[] value : values) {
-      putLength(buffer, wide, value.length);
+      buffer.putInt(value.length);
       buffer.put(value);
     }
     return Base64.getUrlEncoder().withoutPadding().encodeToString(buffer.array());
@@ -91,20 +87,17 @@ public final class KeysetCursor {
       throw new InvalidKeysetCursorException("The cursor is not base64url", notBase64);
     }
     try {
-      byte version = buffer.get();
-      if (version != SHORT_FIELDS && version != WIDE_FIELDS) {
+      if (buffer.get() != VERSION) {
         throw new InvalidKeysetCursorException("The cursor version is unknown");
       }
-      boolean wide = version == WIDE_FIELDS;
       byte[] digest = new byte[SCOPE_DIGEST_BYTES];
       buffer.get(digest);
       if (!MessageDigest.isEqual(digest, scopeDigest(scope))) {
         throw new InvalidKeysetCursorException(
             "The cursor was issued for another list or other filters than " + scope);
       }
-      int count = getLength(buffer, wide);
-      int fieldWidth = wide ? Integer.BYTES : Short.BYTES;
-      if (count <= 0 || count > buffer.remaining() / fieldWidth) {
+      int count = buffer.getInt();
+      if (count <= 0 || count > buffer.remaining() / Integer.BYTES) {
         throw new InvalidKeysetCursorException("The cursor carries an invalid key count");
       }
       List<String> key = new ArrayList<>(count);
@@ -114,7 +107,7 @@ public final class KeysetCursor {
               .onMalformedInput(CodingErrorAction.REPORT)
               .onUnmappableCharacter(CodingErrorAction.REPORT);
       for (int index = 0; index < count; index++) {
-        int length = getLength(buffer, wide);
+        int length = buffer.getInt();
         if (length < 0 || length > buffer.remaining()) {
           throw new InvalidKeysetCursorException("The cursor carries an invalid key length");
         }
@@ -130,18 +123,6 @@ public final class KeysetCursor {
     } catch (CharacterCodingException notUtf8) {
       throw new InvalidKeysetCursorException("The cursor's key is not UTF-8", notUtf8);
     }
-  }
-
-  private static void putLength(ByteBuffer buffer, boolean wide, int length) {
-    if (wide) {
-      buffer.putInt(length);
-    } else {
-      buffer.putShort((short) length);
-    }
-  }
-
-  private static int getLength(ByteBuffer buffer, boolean wide) {
-    return wide ? buffer.getInt() : Short.toUnsignedInt(buffer.getShort());
   }
 
   private static byte[] scopeDigest(String scope) {
