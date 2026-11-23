@@ -31,7 +31,8 @@ import java.util.Objects;
 /**
  * The opaque cursor a REST list hands out for a {@link KeysetPage#next()} key (the platform's
  * paging-v1 cursor): base64url, without padding, of a version, a digest of the list's scope, and
- * the key's values.
+ * the key's values. Version 1 carries unsigned 16-bit lengths. Keys with more values or larger
+ * UTF-8 fields use version 2 with 32-bit lengths. Previously issued cursors keep their encoding.
  *
  * <p>The scope names the list and the filters it was read with, for example {@code
  * "investigations|status=OPEN"}. A cursor decodes only under the scope it was issued for, so a
@@ -41,10 +42,8 @@ import java.util.Objects;
  */
 public final class KeysetCursor {
 
-  /** paging-v1's longest cursor. */
-  public static final int MAXIMUM_LENGTH = 1024;
-
-  private static final byte VERSION = 1;
+  private static final byte SHORT_FIELDS = 1;
+  private static final byte WIDE_FIELDS = 2;
   private static final int SCOPE_DIGEST_BYTES = 8;
 
   private KeysetCursor() {}
@@ -59,32 +58,24 @@ public final class KeysetCursor {
       throw new IllegalArgumentException("A page key has at least the identifier");
     }
     List<byte[]> values = new ArrayList<>(key.size());
-    int size = 1 + SCOPE_DIGEST_BYTES + 2;
+    boolean wide = key.size() > 0xFFFF;
+    long valueBytes = 0;
     for (String value : key) {
       byte[] bytes = Objects.requireNonNull(value, "key value").getBytes(StandardCharsets.UTF_8);
-      if (bytes.length > 0xFFFF) {
-        throw new IllegalArgumentException("A page key value is longer than 65535 bytes");
-      }
       values.add(bytes);
-      size += 2 + bytes.length;
+      valueBytes += bytes.length;
+      wide |= bytes.length > 0xFFFF;
     }
-    ByteBuffer buffer = ByteBuffer.allocate(size);
-    buffer.put(VERSION).put(scopeDigest(scope)).putShort((short) values.size());
+    int fieldWidth = wide ? Integer.BYTES : Short.BYTES;
+    long headerBytes = 1L + SCOPE_DIGEST_BYTES + (1L + values.size()) * fieldWidth;
+    ByteBuffer buffer = ByteBuffer.allocate(Math.toIntExact(headerBytes + valueBytes));
+    buffer.put(wide ? WIDE_FIELDS : SHORT_FIELDS).put(scopeDigest(scope));
+    putLength(buffer, wide, values.size());
     for (byte[] value : values) {
-      buffer.putShort((short) value.length).put(value);
+      putLength(buffer, wide, value.length);
+      buffer.put(value);
     }
-    String cursor = Base64.getUrlEncoder().withoutPadding().encodeToString(buffer.array());
-    if (cursor.length() > MAXIMUM_LENGTH) {
-      throw new IllegalStateException(
-          "A cursor for scope "
-              + scope
-              + " is "
-              + cursor.length()
-              + " characters, over paging-v1's "
-              + MAXIMUM_LENGTH
-              + "; sort that list by shorter attributes");
-    }
-    return cursor;
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(buffer.array());
   }
 
   /** The key a cursor carries; null for a null cursor (the first page). */
@@ -93,10 +84,6 @@ public final class KeysetCursor {
     if (cursor == null) {
       return null;
     }
-    if (cursor.isEmpty() || cursor.length() > MAXIMUM_LENGTH) {
-      throw new InvalidKeysetCursorException(
-          "A cursor is 1 to " + MAXIMUM_LENGTH + " characters; this one is " + cursor.length());
-    }
     ByteBuffer buffer;
     try {
       buffer = ByteBuffer.wrap(Base64.getUrlDecoder().decode(cursor));
@@ -104,18 +91,21 @@ public final class KeysetCursor {
       throw new InvalidKeysetCursorException("The cursor is not base64url", notBase64);
     }
     try {
-      if (buffer.get() != VERSION) {
-        throw new InvalidKeysetCursorException("The cursor is not a version 1 cursor");
+      byte version = buffer.get();
+      if (version != SHORT_FIELDS && version != WIDE_FIELDS) {
+        throw new InvalidKeysetCursorException("The cursor version is unknown");
       }
+      boolean wide = version == WIDE_FIELDS;
       byte[] digest = new byte[SCOPE_DIGEST_BYTES];
       buffer.get(digest);
       if (!MessageDigest.isEqual(digest, scopeDigest(scope))) {
         throw new InvalidKeysetCursorException(
             "The cursor was issued for another list or other filters than " + scope);
       }
-      int count = Short.toUnsignedInt(buffer.getShort());
-      if (count == 0) {
-        throw new InvalidKeysetCursorException("The cursor carries no key");
+      int count = getLength(buffer, wide);
+      int fieldWidth = wide ? Integer.BYTES : Short.BYTES;
+      if (count <= 0 || count > buffer.remaining() / fieldWidth) {
+        throw new InvalidKeysetCursorException("The cursor carries an invalid key count");
       }
       List<String> key = new ArrayList<>(count);
       var decoder =
@@ -124,10 +114,12 @@ public final class KeysetCursor {
               .onMalformedInput(CodingErrorAction.REPORT)
               .onUnmappableCharacter(CodingErrorAction.REPORT);
       for (int index = 0; index < count; index++) {
-        int length = Short.toUnsignedInt(buffer.getShort());
-        byte[] bytes = new byte[length];
-        buffer.get(bytes);
-        key.add(decoder.decode(ByteBuffer.wrap(bytes)).toString());
+        int length = getLength(buffer, wide);
+        if (length < 0 || length > buffer.remaining()) {
+          throw new InvalidKeysetCursorException("The cursor carries an invalid key length");
+        }
+        key.add(decoder.decode(buffer.slice(buffer.position(), length)).toString());
+        buffer.position(buffer.position() + length);
       }
       if (buffer.hasRemaining()) {
         throw new InvalidKeysetCursorException("The cursor has bytes after its key");
@@ -138,6 +130,18 @@ public final class KeysetCursor {
     } catch (CharacterCodingException notUtf8) {
       throw new InvalidKeysetCursorException("The cursor's key is not UTF-8", notUtf8);
     }
+  }
+
+  private static void putLength(ByteBuffer buffer, boolean wide, int length) {
+    if (wide) {
+      buffer.putInt(length);
+    } else {
+      buffer.putShort((short) length);
+    }
+  }
+
+  private static int getLength(ByteBuffer buffer, boolean wide) {
+    return wide ? buffer.getInt() : Short.toUnsignedInt(buffer.getShort());
   }
 
   private static byte[] scopeDigest(String scope) {

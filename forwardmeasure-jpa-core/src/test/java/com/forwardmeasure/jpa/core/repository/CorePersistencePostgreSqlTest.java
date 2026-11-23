@@ -343,6 +343,31 @@ class CorePersistencePostgreSqlTest {
             assertEquals(1, last.items().size());
             assertNull(last.next());
             assertTrue(last.items().get(0).getId() > first.items().get(1).getId());
+            var largest =
+                context
+                    .repository()
+                    .keysetPage(KeysetPageRequest.first(List.of(), Integer.MAX_VALUE), matching);
+            assertEquals(
+                List.of(first.items().get(0), first.items().get(1), last.items().get(0)),
+                largest.items());
+            assertNull(largest.next());
+            var resumed =
+                context.repository().keysetPage(KeysetPageRequest.first(List.of(), 1), matching, 1);
+            assertEquals(List.of(first.items().get(1)), resumed.items());
+            assertNotNull(resumed.next());
+            var finalPage =
+                context
+                    .repository()
+                    .keysetPage(new KeysetPageRequest(List.of(), resumed.next(), 1), matching);
+            assertEquals(last.items(), finalPage.items());
+            assertNull(finalPage.next());
+            assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                    context
+                        .repository()
+                        .keysetPage(
+                            new KeysetPageRequest(List.of(), resumed.next(), 1), matching, 1));
             return null;
           });
     }
