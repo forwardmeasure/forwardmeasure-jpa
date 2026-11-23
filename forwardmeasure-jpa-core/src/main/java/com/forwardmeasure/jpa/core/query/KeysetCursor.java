@@ -31,7 +31,8 @@ import java.util.Objects;
 /**
  * The opaque cursor a REST list hands out for a {@link KeysetPage#next()} key (the platform's
  * paging-v1 cursor): base64url, without padding, of a version, a digest of the list's scope, and
- * the key's values.
+ * the key's values, each length a 32-bit integer, so a key of any size and any number of values
+ * travels whole.
  *
  * <p>The scope names the list and the filters it was read with, for example {@code
  * "investigations|status=OPEN"}. A cursor decodes only under the scope it was issued for, so a
@@ -41,10 +42,7 @@ import java.util.Objects;
  */
 public final class KeysetCursor {
 
-  /** paging-v1's longest cursor. */
-  public static final int MAXIMUM_LENGTH = 1024;
-
-  private static final byte VERSION = 1;
+  private static final byte VERSION = 2;
   private static final int SCOPE_DIGEST_BYTES = 8;
 
   private KeysetCursor() {}
@@ -59,32 +57,21 @@ public final class KeysetCursor {
       throw new IllegalArgumentException("A page key has at least the identifier");
     }
     List<byte[]> values = new ArrayList<>(key.size());
-    int size = 1 + SCOPE_DIGEST_BYTES + 2;
+    long valueBytes = 0;
     for (String value : key) {
       byte[] bytes = Objects.requireNonNull(value, "key value").getBytes(StandardCharsets.UTF_8);
-      if (bytes.length > 0xFFFF) {
-        throw new IllegalArgumentException("A page key value is longer than 65535 bytes");
-      }
       values.add(bytes);
-      size += 2 + bytes.length;
+      valueBytes += bytes.length;
     }
-    ByteBuffer buffer = ByteBuffer.allocate(size);
-    buffer.put(VERSION).put(scopeDigest(scope)).putShort((short) values.size());
+    long headerBytes = 1L + SCOPE_DIGEST_BYTES + (1L + values.size()) * Integer.BYTES;
+    ByteBuffer buffer = ByteBuffer.allocate(Math.toIntExact(headerBytes + valueBytes));
+    buffer.put(VERSION).put(scopeDigest(scope));
+    buffer.putInt(values.size());
     for (byte[] value : values) {
-      buffer.putShort((short) value.length).put(value);
+      buffer.putInt(value.length);
+      buffer.put(value);
     }
-    String cursor = Base64.getUrlEncoder().withoutPadding().encodeToString(buffer.array());
-    if (cursor.length() > MAXIMUM_LENGTH) {
-      throw new IllegalStateException(
-          "A cursor for scope "
-              + scope
-              + " is "
-              + cursor.length()
-              + " characters, over paging-v1's "
-              + MAXIMUM_LENGTH
-              + "; sort that list by shorter attributes");
-    }
-    return cursor;
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(buffer.array());
   }
 
   /** The key a cursor carries; null for a null cursor (the first page). */
@@ -92,10 +79,6 @@ public final class KeysetCursor {
     Objects.requireNonNull(scope, "scope");
     if (cursor == null) {
       return null;
-    }
-    if (cursor.isEmpty() || cursor.length() > MAXIMUM_LENGTH) {
-      throw new InvalidKeysetCursorException(
-          "A cursor is 1 to " + MAXIMUM_LENGTH + " characters; this one is " + cursor.length());
     }
     ByteBuffer buffer;
     try {
@@ -105,7 +88,7 @@ public final class KeysetCursor {
     }
     try {
       if (buffer.get() != VERSION) {
-        throw new InvalidKeysetCursorException("The cursor is not a version 1 cursor");
+        throw new InvalidKeysetCursorException("The cursor version is unknown");
       }
       byte[] digest = new byte[SCOPE_DIGEST_BYTES];
       buffer.get(digest);
@@ -113,9 +96,9 @@ public final class KeysetCursor {
         throw new InvalidKeysetCursorException(
             "The cursor was issued for another list or other filters than " + scope);
       }
-      int count = Short.toUnsignedInt(buffer.getShort());
-      if (count == 0) {
-        throw new InvalidKeysetCursorException("The cursor carries no key");
+      int count = buffer.getInt();
+      if (count <= 0 || count > buffer.remaining() / Integer.BYTES) {
+        throw new InvalidKeysetCursorException("The cursor carries an invalid key count");
       }
       List<String> key = new ArrayList<>(count);
       var decoder =
@@ -124,10 +107,12 @@ public final class KeysetCursor {
               .onMalformedInput(CodingErrorAction.REPORT)
               .onUnmappableCharacter(CodingErrorAction.REPORT);
       for (int index = 0; index < count; index++) {
-        int length = Short.toUnsignedInt(buffer.getShort());
-        byte[] bytes = new byte[length];
-        buffer.get(bytes);
-        key.add(decoder.decode(ByteBuffer.wrap(bytes)).toString());
+        int length = buffer.getInt();
+        if (length < 0 || length > buffer.remaining()) {
+          throw new InvalidKeysetCursorException("The cursor carries an invalid key length");
+        }
+        key.add(decoder.decode(buffer.slice(buffer.position(), length)).toString());
+        buffer.position(buffer.position() + length);
       }
       if (buffer.hasRemaining()) {
         throw new InvalidKeysetCursorException("The cursor has bytes after its key");

@@ -23,12 +23,16 @@ import org.junit.jupiter.api.Test;
 class PageRequestTest {
 
   @Test
-  void rejectsUnboundedAndInvalidPages() {
+  void rejectsInvalidPages() {
     assertThrows(IllegalArgumentException.class, () -> new PageRequest(-1, 10, null));
     assertThrows(IllegalArgumentException.class, () -> new PageRequest(0, 0, null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new PageRequest(0, PageRequest.MAXIMUM_LIMIT + 1, null));
+  }
+
+  @Test
+  void aPageMayAskForAnyNumberOfRows() {
+    org.junit.jupiter.api.Assertions.assertEquals(1_001, new PageRequest(0, 1_001, null).limit());
+    org.junit.jupiter.api.Assertions.assertEquals(
+        Integer.MAX_VALUE, new PageRequest(0, Integer.MAX_VALUE, null).limit());
   }
 
   @Test

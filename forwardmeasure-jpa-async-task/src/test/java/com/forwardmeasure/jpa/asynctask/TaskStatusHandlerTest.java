@@ -39,9 +39,8 @@ class TaskStatusHandlerTest {
   @Test
   void projectsFailureDetailsAndNormalizesRootApiPath() {
     AsyncTask task = task();
-    task.setMaxAttempts(1);
     task.markProcessing();
-    task.markFailed("PROCESSOR_FAILED", "Processor failed", Map.of("step", "extract"));
+    task.markFailedPermanently("PROCESSOR_FAILED", "Processor failed", Map.of("step", "extract"));
     TaskStatusHandler handler = handler();
 
     Map<String, Object> projection = handler.buildStatusMap(task, "/");
@@ -54,6 +53,7 @@ class TaskStatusHandlerTest {
             "error_message", "Processor failed",
             "error_detail", Map.of("step", "extract")),
         projection.get("error"));
+    assertFalse(projection.containsKey("max_attempts"), "a task has no attempt budget");
     assertTrue(handler.isFailed(task));
     assertFalse(handler.isPending(task));
   }
@@ -101,7 +101,6 @@ class TaskStatusHandlerTest {
         .resourceType("evidence")
         .taskResourceId(UUID.randomUUID())
         .status(AsyncTaskStatus.ACCEPTED)
-        .maxAttempts(3)
         .expiresAt(timestamp.plusDays(1))
         .build();
   }

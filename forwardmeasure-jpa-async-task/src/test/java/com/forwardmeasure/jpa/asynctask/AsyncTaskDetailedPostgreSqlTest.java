@@ -72,10 +72,9 @@ class AsyncTaskDetailedPostgreSqlTest {
       assertNotNull(created.getUuid());
       assertEquals(AsyncTaskStatus.ACCEPTED, created.getStatus());
       assertEquals("evidence", created.getResourceType());
-      assertEquals(3, created.getMaxAttempts());
       assertNull(created.getIdempotencyKey());
       assertEquals("sha256:request", created.getIdempotencyFingerprint());
-      assertTrue(created.getExpiresAt().isAfter(created.getCreatedAt()));
+      assertNull(created.getExpiresAt(), "a running task has no expiry");
     }
   }
 
@@ -412,6 +411,53 @@ class AsyncTaskDetailedPostgreSqlTest {
                 context.service().findDispatchableRetries(10).stream()
                     .map(AsyncTask::getUuid)
                     .toList());
+            return null;
+          });
+    }
+  }
+
+  @Test
+  void aTaskWhoseDependencyStayedUnavailableEndsFailedAndAResumeMakesItADueRetry(
+      PostgreSqlTestContainer database) {
+    var twoAttempts =
+        com.forwardmeasure.jpa.asynctask.model.AsyncTaskRetryPolicy.fromEnvironment(
+            Map.of(com.forwardmeasure.platform.retry.DependencyRetry.ATTEMPTS, "2"));
+    try (var fixture = AsyncTaskJpaFixture.create(database)) {
+      fixture.transaction(
+          context -> {
+            var service =
+                new com.forwardmeasure.jpa.asynctask.service.impl.AsyncTaskServiceImpl(
+                    context.repository(), twoAttempts);
+            AsyncTask task =
+                service.createTask(
+                    TestAsyncTaskType.EXTRACTION,
+                    UUID.randomUUID(),
+                    fixture.actor(context.actors()));
+            for (int attempt = 1; attempt <= 2; attempt++) {
+              service.markProcessing(task.getUuid());
+              service.markFailed(
+                  task.getUuid(), "STORAGE_UNAVAILABLE", "storage", Map.of(), Duration.ZERO);
+            }
+            AsyncTask failed = service.findByUuidForUpdate(task.getUuid()).orElseThrow();
+            assertEquals(AsyncTaskStatus.FAILED, failed.getStatus());
+            assertTrue(failed.isDependencyUnavailable());
+            assertTrue(
+                service.findRetryable(TestAsyncTaskType.EXTRACTION.value(), 10).stream()
+                    .noneMatch(due -> due.getUuid().equals(task.getUuid())));
+
+            service.resume(task.getUuid());
+
+            assertEquals(
+                List.of(task.getUuid()),
+                service.findRetryable(TestAsyncTaskType.EXTRACTION.value(), 10).stream()
+                    .map(AsyncTask::getUuid)
+                    .filter(task.getUuid()::equals)
+                    .toList());
+            service.markProcessing(task.getUuid());
+            service.markCompleted(task.getUuid(), Map.of("stored", true));
+            assertEquals(
+                AsyncTaskStatus.COMPLETED,
+                service.findByUuidForUpdate(task.getUuid()).orElseThrow().getStatus());
             return null;
           });
     }

@@ -87,7 +87,16 @@ public interface AsyncTaskService extends AuditedEntityService<AsyncTask, Long> 
 
   Optional<AsyncTask> markProgress(UUID taskId, Map<String, Object> payload);
 
+  /**
+   * Records an attempt that failed on a dependency; the task is attempted again, up to the retry
+   * policy's attempts ({@link com.forwardmeasure.jpa.asynctask.model.AsyncTaskRetryPolicy}), then
+   * ends failed as dependency-unavailable, which {@link #resume} undoes.
+   */
   Optional<AsyncTask> markFailed(
+      UUID taskId, String errorCode, String errorSummary, Map<String, Object> errorDetail);
+
+  /** Ends the task as failed: a failure no further attempt can change. */
+  Optional<AsyncTask> markFailedPermanently(
       UUID taskId, String errorCode, String errorSummary, Map<String, Object> errorDetail);
 
   Optional<AsyncTask> markFailed(
@@ -96,6 +105,14 @@ public interface AsyncTaskService extends AuditedEntityService<AsyncTask, Long> 
       String errorSummary,
       Map<String, Object> errorDetail,
       Duration retryDelay);
+
+  /**
+   * Resumes a task that ended failed because its dependency was unavailable after its last attempt:
+   * it is accepted again, due at once, with a whole new set of attempts.
+   *
+   * @throws IllegalStateException when the task did not end so
+   */
+  Optional<AsyncTask> resume(UUID taskId);
 
   boolean extendProcessingLease(UUID taskId, String processingOwner, OffsetDateTime leaseExpiresAt);
 

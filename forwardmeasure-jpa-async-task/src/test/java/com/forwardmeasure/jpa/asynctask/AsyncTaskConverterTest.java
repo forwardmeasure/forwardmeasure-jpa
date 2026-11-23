@@ -91,11 +91,7 @@ class AsyncTaskConverterTest {
         IllegalArgumentException.class, () -> AsyncTaskTypeDefinition.of("Not-Snake", "resource"));
     assertThrows(IllegalArgumentException.class, () -> AsyncTaskTypeDefinition.of("valid", " "));
     assertThrows(
-        IllegalArgumentException.class,
-        () -> AsyncTaskTypeDefinition.of("valid", "resource", 0, 1));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> AsyncTaskTypeDefinition.of("valid", "resource", 1, 0));
+        IllegalArgumentException.class, () -> AsyncTaskTypeDefinition.of("valid", "resource", 0));
   }
 
   private AsyncTaskType type(String value, String resourceType) {

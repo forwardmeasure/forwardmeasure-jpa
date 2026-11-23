@@ -24,7 +24,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.forwardmeasure.jpa.asynctask.entity.AsyncTask;
+import com.forwardmeasure.jpa.asynctask.model.AsyncTaskRetryPolicy;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskStatus;
+import com.forwardmeasure.jpa.asynctask.model.AsyncTaskType;
+import com.forwardmeasure.jpa.asynctask.model.AsyncTaskTypeDefinition;
+import com.forwardmeasure.platform.retry.DependencyRetry;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -36,7 +40,7 @@ class AsyncTaskLifecycleTest {
 
   @Test
   void startsProcessingAndRecordsFirstAttemptAndLease() {
-    AsyncTask task = task(3);
+    AsyncTask task = task();
     OffsetDateTime lease = now().plusMinutes(2);
 
     task.markProcessing("worker-1", lease);
@@ -49,31 +53,119 @@ class AsyncTaskLifecycleTest {
     assertNull(task.getNextRetryAt());
   }
 
-  @Test
-  void refusesProcessingAfterMaximumAttemptsAreExhausted() {
-    AsyncTask task = task(1);
-    task.setAttemptCount(1);
+  /** Three attempts and the store's own back-off, set through the variables. */
+  private static final AsyncTaskRetryPolicy THREE_ATTEMPTS =
+      AsyncTaskRetryPolicy.fromEnvironment(Map.of(DependencyRetry.ATTEMPTS, "3"));
 
-    assertThrows(IllegalStateException.class, task::markProcessing);
+  @Test
+  void aDependencyFailureIsAttemptedUpToTheSettingsAttemptsThenEndsFailedTyped() {
+    AsyncTask task = task();
+    for (int attempt = 1; attempt <= 2; attempt++) {
+      task.markProcessing();
+      task.markFailed(
+          "STORAGE_UNAVAILABLE",
+          "Retry",
+          Map.of("attempt", attempt),
+          Duration.ZERO,
+          THREE_ATTEMPTS);
+
+      assertEquals(AsyncTaskStatus.ACCEPTED, task.getStatus());
+      assertTrue(task.isRetryable());
+      assertNotNull(task.getNextRetryAt());
+      assertNull(task.getProcessingOwner());
+    }
+    task.markProcessing();
+    task.markFailed(
+        "STORAGE_UNAVAILABLE",
+        "Storage did not answer",
+        Map.of("attempt", 3),
+        null,
+        THREE_ATTEMPTS);
+
+    assertEquals(AsyncTaskStatus.FAILED, task.getStatus());
+    assertTrue(task.isDependencyUnavailable());
+    assertFalse(task.isRetryable());
+    assertNull(task.getNextRetryAt());
+    assertNotNull(task.getCompletedAt());
+    assertEquals(AsyncTaskRetryPolicy.DEPENDENCY_UNAVAILABLE, task.getErrorCode());
+    assertEquals("Storage did not answer", task.getErrorMessage());
+    assertEquals(
+        Map.of("attempt", 3, "failed_code", "STORAGE_UNAVAILABLE", "attempts", 3),
+        task.getErrorDetail());
   }
 
   @Test
-  void retriesFailureUntilMaximumAttemptsThenFailsTerminally() {
-    AsyncTask task = task(2);
-    task.markProcessing();
-    task.markFailed("TEMPORARY", "Retry", Map.of("retryable", true), Duration.ZERO);
+  void aResumedTaskIsDueAtOnceWithAWholeNewSetOfAttemptsAndCompletesOnceTheDependencyAnswers() {
+    AsyncTask task = task();
+    for (int attempt = 1; attempt <= 3; attempt++) {
+      task.markProcessing();
+      task.markFailed("STORAGE_UNAVAILABLE", "Retry", Map.of(), Duration.ZERO, THREE_ATTEMPTS);
+    }
+    assertTrue(task.isDependencyUnavailable());
+
+    task.resume();
 
     assertEquals(AsyncTaskStatus.ACCEPTED, task.getStatus());
-    assertTrue(task.isRetryable());
-    assertNotNull(task.getNextRetryAt());
-    assertNull(task.getProcessingOwner());
-
+    assertEquals(0, task.getAttemptCount());
+    assertFalse(task.getNextRetryAt().isAfter(now()));
+    assertNull(task.getCompletedAt());
+    assertNull(task.getExpiresAt());
+    for (int attempt = 1; attempt <= 2; attempt++) {
+      task.markProcessing();
+      task.markFailed("STORAGE_UNAVAILABLE", "Retry", Map.of(), Duration.ZERO, THREE_ATTEMPTS);
+      assertEquals(AsyncTaskStatus.ACCEPTED, task.getStatus());
+    }
     task.markProcessing();
-    task.markFailed("TERMINAL", "Failed", Map.of("reason", "fatal"));
+    task.markCompleted(Map.of("stored", true));
+    assertEquals(AsyncTaskStatus.COMPLETED, task.getStatus());
+  }
+
+  @Test
+  void onlyATaskWhoseDependencyWasUnavailableCanBeResumed() {
+    AsyncTask permanent = task();
+    permanent.markProcessing();
+    permanent.markFailedPermanently("INVALID_INPUT", "Refused", Map.of());
+    assertThrows(IllegalStateException.class, permanent::resume);
+
+    AsyncTask completed = task();
+    completed.markProcessing();
+    completed.markCompleted(Map.of());
+    assertThrows(IllegalStateException.class, completed::resume);
+
+    AsyncTask running = task();
+    running.markProcessing();
+    assertThrows(IllegalStateException.class, running::resume);
+  }
+
+  @Test
+  void theBackOffGrowsToItsCeilingAndNeverOverflows() {
+    var manyAttempts =
+        AsyncTaskRetryPolicy.fromEnvironment(Map.of(DependencyRetry.ATTEMPTS, "1000"));
+    AsyncTask task = task();
+    for (int attempt = 1; attempt <= 200; attempt++) {
+      task.markProcessing();
+      task.markFailed("TEMPORARY", "Retry", Map.of(), null, manyAttempts);
+    }
+
+    Duration ceiling = AsyncTaskRetryPolicy.DEFAULT_BACKOFF.maximum();
+    assertEquals(AsyncTaskStatus.ACCEPTED, task.getStatus());
+    assertTrue(task.getNextRetryAt().isAfter(now().plus(ceiling).minusSeconds(5)));
+    assertFalse(task.getNextRetryAt().isAfter(now().plus(ceiling)));
+  }
+
+  @Test
+  void onlyAPermanentFailureEndsTheTask() {
+    AsyncTask task = task();
+    task.markProcessing();
+    task.markFailed("TEMPORARY", "Retry", Map.of("retryable", true), Duration.ZERO);
+    task.markProcessing();
+
+    task.markFailedPermanently("TERMINAL", "Failed", Map.of("reason", "fatal"));
 
     assertEquals(AsyncTaskStatus.FAILED, task.getStatus());
     assertTrue(task.isTerminal());
     assertFalse(task.isRetryable());
+    assertNull(task.getNextRetryAt());
     assertNotNull(task.getCompletedAt());
     assertEquals("TERMINAL", task.getErrorCode());
     assertEquals("Failed", task.getErrorMessage());
@@ -81,8 +173,66 @@ class AsyncTaskLifecycleTest {
   }
 
   @Test
+  void aRunningTaskHasNoExpiryAndAFinishedOneIsKeptForItsRetention() {
+    AsyncTask task =
+        AsyncTask.builder().taskType(RETAINED).status(AsyncTaskStatus.ACCEPTED).build();
+    task.markProcessing();
+    assertNull(task.getExpiresAt());
+
+    task.markCompleted(Map.of());
+
+    assertEquals(task.getCompletedAt().plusSeconds(3600), task.getExpiresAt());
+  }
+
+  @Test
+  void aLaterExpiryAlreadySetIsKeptWhenTheTaskFinishes() {
+    OffsetDateTime kept = OffsetDateTime.parse("9999-12-31T23:59:59Z");
+    AsyncTask task =
+        AsyncTask.builder()
+            .taskType(RETAINED)
+            .status(AsyncTaskStatus.ACCEPTED)
+            .expiresAt(kept)
+            .build();
+    task.markProcessing();
+
+    task.markFailedPermanently("TERMINAL", "Failed", Map.of());
+
+    assertEquals(kept, task.getExpiresAt());
+  }
+
+  @Test
+  void aResumedTaskKeepsAnExpiryItWasStoredWithAndDropsOnlyItsRetention() {
+    OffsetDateTime kept = OffsetDateTime.parse("9999-12-31T23:59:59Z");
+    AsyncTask pinned =
+        AsyncTask.builder()
+            .taskType(RETAINED)
+            .status(AsyncTaskStatus.ACCEPTED)
+            .expiresAt(kept)
+            .build();
+    AsyncTask retained =
+        AsyncTask.builder().taskType(RETAINED).status(AsyncTaskStatus.ACCEPTED).build();
+    AsyncTask untyped =
+        AsyncTask.builder().status(AsyncTaskStatus.ACCEPTED).expiresAt(kept).build();
+    for (AsyncTask task : new AsyncTask[] {pinned, retained, untyped}) {
+      for (int attempt = 1; attempt <= 3; attempt++) {
+        task.markProcessing();
+        task.markFailed("STORAGE_UNAVAILABLE", "Retry", Map.of(), Duration.ZERO, THREE_ATTEMPTS);
+      }
+      task.resume();
+    }
+
+    assertEquals(kept, pinned.getExpiresAt());
+    assertEquals(kept, untyped.getExpiresAt());
+    assertNull(retained.getExpiresAt());
+
+    pinned.markProcessing();
+    pinned.markCompleted(Map.of());
+    assertEquals(kept, pinned.getExpiresAt());
+  }
+
+  @Test
   void computesDefaultRetryDelayAndRejectsNegativeDelay() {
-    AsyncTask task = task(3);
+    AsyncTask task = task();
     task.markProcessing();
     OffsetDateTime before = now().plusSeconds(29);
     task.markFailed("TEMPORARY", "retry", Map.of());
@@ -99,7 +249,7 @@ class AsyncTaskLifecycleTest {
 
   @Test
   void mergesProgressAndDefensivelyCopiesPayloads() {
-    AsyncTask task = task(2);
+    AsyncTask task = task();
     task.markProcessing();
     Map<String, Object> first = new LinkedHashMap<>();
     first.put("records", 2);
@@ -115,7 +265,7 @@ class AsyncTaskLifecycleTest {
 
   @Test
   void defersCompletionToDownstreamProcessing() {
-    AsyncTask task = task(2);
+    AsyncTask task = task();
     task.markProcessing("worker", now().plusMinutes(1));
 
     task.deferCompletion(Map.of("work_units_expected", 2L));
@@ -123,13 +273,14 @@ class AsyncTaskLifecycleTest {
     assertEquals(AsyncTaskStatus.PROCESSING, task.getStatus());
     assertEquals("AWAITING_DOWNSTREAM_PROCESSING", task.getProgressPayload().get("phase"));
     assertEquals(0L, task.getProgressPayload().get("work_units_completed"));
-    assertEquals("downstream_completion", task.getProcessingOwner());
-    assertEquals(task.getExpiresAt(), task.getProcessingLeaseExpiresAt());
+    assertEquals(AsyncTask.DOWNSTREAM_COMPLETION_OWNER, task.getProcessingOwner());
+    assertNull(task.getProcessingLeaseExpiresAt());
+    assertFalse(task.processingLeaseExpired(now().plusYears(100)));
   }
 
   @Test
   void completesDeferredTaskWhenExpectedWorkIsAlreadyComplete() {
-    AsyncTask task = task(2);
+    AsyncTask task = task();
     task.markProcessing();
 
     task.deferCompletion(
@@ -145,7 +296,7 @@ class AsyncTaskLifecycleTest {
 
   @Test
   void completesWithExactlyOneDefensivelyCopiedResultRepresentation() {
-    AsyncTask inline = task(1);
+    AsyncTask inline = task();
     inline.markProcessing();
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("answer", 42);
@@ -155,7 +306,7 @@ class AsyncTaskLifecycleTest {
     assertEquals(Map.of("answer", 42), inline.getResultPayload());
     assertNull(inline.getResultUri());
 
-    AsyncTask external = task(1);
+    AsyncTask external = task();
     external.markProcessing();
     external.markCompletedWithUri("object://tenant/results/task-1.json");
     assertEquals("object://tenant/results/task-1.json", external.getResultUri());
@@ -164,7 +315,7 @@ class AsyncTaskLifecycleTest {
 
   @Test
   void rejectsBlankExternalResultUri() {
-    AsyncTask task = task(1);
+    AsyncTask task = task();
     task.markProcessing();
 
     assertThrows(IllegalArgumentException.class, () -> task.markCompletedWithUri("  "));
@@ -172,12 +323,12 @@ class AsyncTaskLifecycleTest {
 
   @Test
   void cancelsAcceptedOrProcessingTaskAndClearsLease() {
-    AsyncTask accepted = task(1);
+    AsyncTask accepted = task();
     accepted.markCancelled();
     assertTrue(accepted.isCancelled());
     assertNotNull(accepted.getCompletedAt());
 
-    AsyncTask processing = task(1);
+    AsyncTask processing = task();
     processing.markProcessing("worker", now().plusMinutes(1));
     processing.markCancelled();
     assertTrue(processing.isCancelled());
@@ -187,7 +338,7 @@ class AsyncTaskLifecycleTest {
 
   @Test
   void skipsActiveTaskAndMakesItTerminal() {
-    AsyncTask task = task(1);
+    AsyncTask task = task();
 
     task.markSkipped();
 
@@ -198,7 +349,7 @@ class AsyncTaskLifecycleTest {
 
   @Test
   void evaluatesAndExtendsLeaseOnlyForOwningWorker() {
-    AsyncTask task = task(2);
+    AsyncTask task = task();
     OffsetDateTime originalLease = now().minusSeconds(1);
     task.markProcessing("worker-1", originalLease);
 
@@ -212,7 +363,7 @@ class AsyncTaskLifecycleTest {
 
   @Test
   void treatsMissingProcessingLeaseAsExpired() {
-    AsyncTask task = task(2);
+    AsyncTask task = task();
     task.markProcessing();
 
     assertTrue(task.processingLeaseExpired(now()));
@@ -220,7 +371,7 @@ class AsyncTaskLifecycleTest {
 
   @Test
   void rejectsTransitionsFromTerminalState() {
-    AsyncTask task = task(1);
+    AsyncTask task = task();
     task.markProcessing();
     task.markCompleted(Map.of());
 
@@ -231,12 +382,21 @@ class AsyncTaskLifecycleTest {
     assertThrows(IllegalStateException.class, () -> task.markFailed("LATE", "late", Map.of()));
   }
 
-  private AsyncTask task(int maxAttempts) {
-    return AsyncTask.builder()
-        .status(AsyncTaskStatus.ACCEPTED)
-        .maxAttempts(maxAttempts)
-        .expiresAt(now().plusDays(1))
-        .build();
+  private static final AsyncTaskType RETAINED =
+      new AsyncTaskType() {
+        @Override
+        public AsyncTaskTypeDefinition definition() {
+          return AsyncTaskTypeDefinition.of("retained", "resource", 3600);
+        }
+
+        @Override
+        public String name() {
+          return "RETAINED";
+        }
+      };
+
+  private AsyncTask task() {
+    return AsyncTask.builder().taskType(RETAINED).status(AsyncTaskStatus.ACCEPTED).build();
   }
 
   private OffsetDateTime now() {
@@ -246,7 +406,7 @@ class AsyncTaskLifecycleTest {
   @Test
   void classifiesEveryPersistedStateAndIncompleteRecords() {
     for (AsyncTaskStatus state : AsyncTaskStatus.values()) {
-      AsyncTask task = task(3);
+      AsyncTask task = task();
       task.setStatus(state);
       assertEquals(state == AsyncTaskStatus.ACCEPTED, task.isPending());
       assertEquals(state == AsyncTaskStatus.PROCESSING, task.isProcessing());
@@ -263,14 +423,14 @@ class AsyncTaskLifecycleTest {
       assertEquals(terminal, task.isTerminal());
       assertEquals(terminal, state.isTerminal());
     }
-    AsyncTask incomplete = task(3);
+    AsyncTask incomplete = task();
     incomplete.setStatus(null);
     assertFalse(incomplete.isTerminal());
   }
 
   @Test
-  void retriesRequireAnAttemptRemainingAndAScheduledRetry() {
-    AsyncTask task = task(3);
+  void aRetryNeedsAnEarlierAttemptAndAScheduledRetry() {
+    AsyncTask task = task();
     task.setNextRetryAt(now());
     assertFalse(task.isRetryable(), "an unattempted task is not a retry");
     task.setAttemptCount(1);
@@ -278,17 +438,17 @@ class AsyncTaskLifecycleTest {
     task.setNextRetryAt(null);
     assertFalse(task.isRetryable(), "no retry has been scheduled");
     task.setNextRetryAt(now());
-    task.setAttemptCount(3);
-    assertFalse(task.isRetryable(), "the attempt budget is exhausted");
+    task.setAttemptCount(Integer.MAX_VALUE);
+    assertTrue(task.isRetryable(), "the attempts are bounded when an attempt fails, not here");
   }
 
   @Test
   void derivesResourceTypeOnlyWhenTheCallerHasNotSuppliedOne() {
-    AsyncTask derived = task(2);
+    AsyncTask derived = task();
     derived.setTaskType(com.forwardmeasure.jpa.asynctask.support.TestAsyncTaskType.EXTRACTION);
     derived.markProcessing();
     assertEquals(derived.getTaskType().resourceType(), derived.getResourceType());
-    AsyncTask explicit = task(2);
+    AsyncTask explicit = task();
     explicit.setTaskType(com.forwardmeasure.jpa.asynctask.support.TestAsyncTaskType.EXTRACTION);
     explicit.setResourceType("custom-resource");
     explicit.markProcessing();
@@ -297,7 +457,7 @@ class AsyncTaskLifecycleTest {
 
   @Test
   void missingDownstreamCountsDoNotCompleteWorkPrematurely() {
-    AsyncTask task = task(2);
+    AsyncTask task = task();
     task.markProcessing();
     task.deferCompletion(null);
     assertTrue(task.isProcessing());
@@ -306,13 +466,13 @@ class AsyncTaskLifecycleTest {
     task.deferCompletion(null);
     assertTrue(task.isProcessing());
     assertNull(task.getCompletedAt());
-    assertEquals("downstream_completion", task.getProcessingOwner());
+    assertEquals(AsyncTask.DOWNSTREAM_COMPLETION_OWNER, task.getProcessingOwner());
     assertEquals("AWAITING_DOWNSTREAM_PROCESSING", task.getProgressPayload().get("phase"));
   }
 
   @Test
   void nullPayloadsClearProgressAndPermitPayloadlessCompletion() {
-    AsyncTask task = task(2);
+    AsyncTask task = task();
     task.markProgress(Map.of("records", 3));
     task.markProgress(null);
     assertNull(task.getProgressPayload());
@@ -327,7 +487,7 @@ class AsyncTaskLifecycleTest {
 
   @Test
   void leaseRenewalRequiresAnActiveOwnerAndExpirationIncludesTheBoundary() {
-    AsyncTask task = task(2);
+    AsyncTask task = task();
     OffsetDateTime timestamp = now();
     assertFalse(task.processingLeaseExpired(timestamp));
     assertFalse(task.extendProcessingLease("worker", timestamp.plusMinutes(1)));

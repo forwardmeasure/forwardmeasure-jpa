@@ -24,6 +24,7 @@ import com.forwardmeasure.jpa.core.query.KeysetPageRequest;
 import com.forwardmeasure.jpa.core.query.KeysetValues;
 import com.forwardmeasure.jpa.core.query.Page;
 import com.forwardmeasure.jpa.core.query.PageRequest;
+import com.forwardmeasure.jpa.core.query.QuerySlice;
 import com.forwardmeasure.jpa.core.query.SortDirection;
 import com.forwardmeasure.jpa.core.query.SortOrder;
 import jakarta.persistence.EntityManager;
@@ -234,7 +235,21 @@ public abstract class AbstractBaseRepository<
    *     of values, or a value that is not of its attribute's type
    */
   public KeysetPage<T> keysetPage(KeysetPageRequest request, JpaSpecification<T> specification) {
+    return keysetPage(request, specification, 0);
+  }
+
+  /**
+   * Resume a previously issued offset cursor in the same ordered, filtered query. This page gives
+   * the caller a key for its next request, even when its original cursor used a position.
+   */
+  public KeysetPage<T> keysetPage(
+      KeysetPageRequest request, JpaSpecification<T> specification, int initialOffset) {
     Objects.requireNonNull(request, "request");
+    if (initialOffset < 0
+        || (initialOffset != 0 && (request.after() != null || request.afterRow() != null))) {
+      throw new IllegalArgumentException(
+          "A nonnegative initial offset may be used only before the first key");
+    }
     var builder = entityManager().getCriteriaBuilder();
     List<SortOrder> sort = keysetSort(request.sort());
 
@@ -271,31 +286,29 @@ public abstract class AbstractBaseRepository<
     }
     query.orderBy(orders);
 
-    List<Tuple> rows =
-        entityManager().createQuery(query).setMaxResults(request.limit() + 1).getResultList();
-    boolean more = rows.size() > request.limit();
-    List<Tuple> page = more ? rows.subList(0, request.limit()) : rows;
-    List<T> items = new ArrayList<>(page.size());
-    for (Tuple row : page) {
-      items.add(row.get(0, entityClass()));
-    }
-    List<String> next = null;
-    if (more) {
-      Tuple last = page.get(page.size() - 1);
-      next = new ArrayList<>(sort.size());
-      for (int index = 0; index < sort.size(); index++) {
-        Object value = last.get(index + 1);
-        if (value == null) {
-          throw new IllegalStateException(
-              entityClass().getSimpleName()
-                  + "."
-                  + sort.get(index).property()
-                  + " is null on a row; a keyset-paged list sorts only by non-null attributes");
-        }
-        next.add(KeysetValues.format(value));
+    var slice =
+        QuerySlice.read(
+            entityManager().createQuery(query).setFirstResult(initialOffset),
+            request.limit(),
+            row -> row.get(0, entityClass()),
+            row -> keysetValues(row, sort));
+    return new KeysetPage<>(slice.items(), slice.next());
+  }
+
+  private List<String> keysetValues(Tuple row, List<SortOrder> sort) {
+    List<String> key = new ArrayList<>(sort.size());
+    for (int index = 0; index < sort.size(); index++) {
+      Object value = row.get(index + 1);
+      if (value == null) {
+        throw new IllegalStateException(
+            entityClass().getSimpleName()
+                + "."
+                + sort.get(index).property()
+                + " is null on a row; a keyset-paged list sorts only by non-null attributes");
       }
+      key.add(KeysetValues.format(value));
     }
-    return new KeysetPage<>(items, next);
+    return key;
   }
 
   /** The sort values of the row a row-anchored page resumes after. */

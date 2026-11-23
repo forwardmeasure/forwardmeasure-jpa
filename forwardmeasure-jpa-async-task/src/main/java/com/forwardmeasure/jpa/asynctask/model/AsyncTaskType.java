@@ -31,11 +31,8 @@ public interface AsyncTaskType {
     return definition().resourceType();
   }
 
-  default long defaultExpirySeconds() {
-    return definition().defaultExpirySeconds();
-  }
-
-  default int defaultMaxAttempts() {
-    return definition().defaultMaxAttempts();
+  /** How long a finished task of this type is kept after it finished. */
+  default long retentionSeconds() {
+    return definition().retentionSeconds();
   }
 }

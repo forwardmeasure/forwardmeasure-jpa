@@ -20,8 +20,8 @@ import com.forwardmeasure.jpa.asynctask.model.AsyncTaskType;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskTypeDefinition;
 
 public enum TestAsyncTaskType implements AsyncTaskType {
-  EXTRACTION(AsyncTaskTypeDefinition.of("information_extraction", "evidence", 3600, 3)),
-  SCREENING(AsyncTaskTypeDefinition.of("population_screening", "population", 7200, 2));
+  EXTRACTION(AsyncTaskTypeDefinition.of("information_extraction", "evidence", 3600)),
+  SCREENING(AsyncTaskTypeDefinition.of("population_screening", "population", 7200));
 
   private final AsyncTaskTypeDefinition definition;
 

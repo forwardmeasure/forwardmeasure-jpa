@@ -76,7 +76,6 @@ public class TaskStatusHandler {
     status.put("started_at", string(task.getStartedAt()));
     status.put("completed_at", string(task.getCompletedAt()));
     status.put("attempt_count", task.getAttemptCount());
-    status.put("max_attempts", task.getMaxAttempts());
     status.put("next_retry_at", string(task.getNextRetryAt()));
     status.put("error", error(task));
     status.put("progress", task.getProgressPayload());

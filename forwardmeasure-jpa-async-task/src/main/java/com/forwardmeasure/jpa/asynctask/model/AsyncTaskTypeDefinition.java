@@ -18,13 +18,15 @@ package com.forwardmeasure.jpa.asynctask.model;
 
 import java.util.Objects;
 
-/** Stable metadata and default policy for an asynchronous task type. */
-public record AsyncTaskTypeDefinition(
-    String value, String resourceType, long defaultExpirySeconds, int defaultMaxAttempts) {
+/**
+ * Stable metadata for an asynchronous task type and how long a finished task's record is kept.
+ * Nothing here limits running work: a task is retried until it succeeds, fails permanently or is
+ * cancelled.
+ */
+public record AsyncTaskTypeDefinition(String value, String resourceType, long retentionSeconds) {
 
-  public static final long DEFAULT_EXPIRY_SECONDS = 7L * 24 * 60 * 60;
-
-  public static final int DEFAULT_MAX_ATTEMPTS = 3;
+  /** A finished task's record is kept for seven days after it finished. */
+  public static final long DEFAULT_RETENTION_SECONDS = 7L * 24 * 60 * 60;
 
   public AsyncTaskTypeDefinition {
     requireText(value, "value");
@@ -35,23 +37,18 @@ public record AsyncTaskTypeDefinition(
     if (resourceType.length() > 50) {
       throw new IllegalArgumentException("resourceType must be at most 50 characters");
     }
-    if (defaultExpirySeconds <= 0) {
-      throw new IllegalArgumentException("defaultExpirySeconds must be greater than zero");
-    }
-    if (defaultMaxAttempts <= 0) {
-      throw new IllegalArgumentException("defaultMaxAttempts must be greater than zero");
+    if (retentionSeconds <= 0) {
+      throw new IllegalArgumentException("retentionSeconds must be greater than zero");
     }
   }
 
   public static AsyncTaskTypeDefinition of(String value, String resourceType) {
-    return new AsyncTaskTypeDefinition(
-        value, resourceType, DEFAULT_EXPIRY_SECONDS, DEFAULT_MAX_ATTEMPTS);
+    return new AsyncTaskTypeDefinition(value, resourceType, DEFAULT_RETENTION_SECONDS);
   }
 
   public static AsyncTaskTypeDefinition of(
-      String value, String resourceType, long defaultExpirySeconds, int defaultMaxAttempts) {
-    return new AsyncTaskTypeDefinition(
-        value, resourceType, defaultExpirySeconds, defaultMaxAttempts);
+      String value, String resourceType, long retentionSeconds) {
+    return new AsyncTaskTypeDefinition(value, resourceType, retentionSeconds);
   }
 
   private static void requireText(String value, String field) {

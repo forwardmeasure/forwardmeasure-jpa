@@ -69,7 +69,7 @@
                  from the identity provider (its username when it holds no name), a runtime
                  component's configured name. Set when the actor is provisioned and kept current by
                  the reconciliation; null until provisioning has named it. -->
-            <column name="display_name" type="VARCHAR(512)" />
+            <column name="display_name" type="TEXT" />
             <column name="disabled_at" type="TIMESTAMP WITH TIME ZONE" />
         </createTable>
 
