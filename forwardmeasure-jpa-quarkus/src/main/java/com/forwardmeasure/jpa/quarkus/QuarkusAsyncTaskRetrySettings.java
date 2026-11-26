@@ -22,8 +22,8 @@ import jakarta.enterprise.event.Observes;
  * be used stops it from starting, naming the variable. Quarkus makes the task service itself only
  * when it is first used; Spring and Micronaut make it at start.
  *
- * <p>An application that leaves {@code forwardmeasure-jpa-async-task} out has no asynchronous tasks,
- * so there is nothing to read.
+ * <p>An application that leaves {@code forwardmeasure-jpa-async-task} out has no asynchronous
+ * tasks, so there is nothing to read.
  */
 @ApplicationScoped
 public class QuarkusAsyncTaskRetrySettings {
