@@ -31,7 +31,8 @@ import org.slf4j.LoggerFactory;
  * schema: a routing failure (no tenant bound, tenant not registered or not active, registry closed)
  * is logged with both and rethrown as it is, and a JDBC failure is rethrown as a {@link
  * SQLException} whose message names both, with the same SQL state and vendor code and the original
- * failure as its cause.
+ * failure as its cause. Inside a {@link TransactionIsolationScope}, the connection's isolation and
+ * read-only mode are set first.
  */
 public final class TenantConnections {
   private static final Logger LOG = LoggerFactory.getLogger(TenantConnections.class);
@@ -61,6 +62,13 @@ public final class TenantConnections {
       throw failure;
     }
     try {
+      // A requested isolation must be set before the first statement: selecting the schema opens
+      // the database transaction when the pool hands out a connection outside autocommit.
+      TransactionIsolationScope isolation = TransactionIsolationScope.current();
+      if (isolation != null) {
+        connection.setTransactionIsolation(isolation.isolation());
+        connection.setReadOnly(isolation.readOnly());
+      }
       connection.setSchema(schema.schemaName());
       return connection;
     } catch (SQLException failure) {
