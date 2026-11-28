@@ -30,12 +30,14 @@ import java.sql.Connection;
  * }</pre>
  *
  * <p>It exists for frameworks whose transaction manager has no per-transaction isolation, such as
- * Quarkus with Narayana. There the pool enlists a connection outside autocommit, and selecting the
- * tenant's schema is the transaction's first statement, after which PostgreSQL refuses to change
- * the isolation. {@link TenantConnections} therefore applies the scope's isolation and read-only
- * mode to a connection it opens before it selects the schema. The pool restores both when the
- * connection is returned (Agroal resets a connection's changed isolation and read-only mode), so
- * the next borrower gets the pool's own settings.
+ * Quarkus with Narayana. There the pool hands out a connection enlisted in the running transaction
+ * and outside autocommit. Selecting the tenant's schema would otherwise be the transaction's first
+ * statement, and Agroal refuses {@code setReadOnly} on an enlisted connection. {@link
+ * TenantConnections} therefore starts the database transaction with PostgreSQL's {@code SET
+ * TRANSACTION} carrying the scope's isolation and access mode, before it selects the schema. Those
+ * last only until the transaction commits or rolls back, so the pool's next borrower gets the
+ * pool's own settings. On a connection still in autocommit it uses the JDBC setters instead, which
+ * the pool restores on return.
  */
 public final class TransactionIsolationScope implements AutoCloseable {
   private static final ThreadLocal<TransactionIsolationScope> CURRENT = new ThreadLocal<>();

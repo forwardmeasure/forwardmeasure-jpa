@@ -214,6 +214,216 @@ class QuarkusJpaContractTest {
     }
   }
 
+  /**
+   * A snapshot (as execution management's Quarkus binding opens one) on an enlisted tenant
+   * connection: PostgreSQL runs it repeatable read and read only in the tenant's functional schema,
+   * it keeps its first view while another connection commits a change, and it refuses a write.
+   * Rolled back, it leaves its pooled connection as every ordinary transaction expects it.
+   */
+  @Test
+  void aRolledBackSnapshotIsRepeatableReadReadOnlyAndLeavesItsConnectionOrdinary()
+      throws Exception {
+    java.util.UUID actorUuid = committedActor("snapshot-rolled-back", "first@example.test");
+    var provider = tenantConnections.resolve(QuarkusPostgreSqlResource.TENANT_ID.toString());
+    int backend;
+    try (var ignored =
+        com.forwardmeasure.jpa.datasource.TransactionIsolationScope.open(
+            java.sql.Connection.TRANSACTION_REPEATABLE_READ, true)) {
+      transaction.begin();
+      try {
+        var reader = provider.getConnection();
+        try {
+          assertEquals("repeatable read", setting(reader, "transaction_isolation"));
+          assertEquals("on", setting(reader, "transaction_read_only"));
+          assertEquals(QuarkusPostgreSqlResource.SCHEMA.schemaName(), currentSchema(reader));
+          backend = backend(reader);
+          assertEquals("first@example.test", email(reader, actorUuid));
+
+          // Hibernate under JTA may give a connection back and take it again within one
+          // transaction: a checkout after the first query asks for the same characteristics,
+          // which PostgreSQL accepts, and stays in the same snapshot.
+          var again = provider.getConnection();
+          try {
+            assertEquals("repeatable read", setting(again, "transaction_isolation"));
+            assertEquals("on", setting(again, "transaction_read_only"));
+            assertEquals("first@example.test", email(again, actorUuid));
+          } finally {
+            provider.closeConnection(again);
+          }
+
+          commitEmailElsewhere(provider, actorUuid, "second@example.test");
+          assertEquals(
+              "first@example.test", email(reader, actorUuid), "the snapshot keeps its first view");
+
+          var refused =
+              assertThrows(
+                  java.sql.SQLException.class,
+                  () -> updateEmail(reader, actorUuid, "refused@example.test"));
+          assertEquals("25006", refused.getSQLState(), refused::getMessage);
+        } finally {
+          provider.closeConnection(reader);
+        }
+      } finally {
+        transaction.rollback();
+      }
+    }
+    assertAnOrdinaryTransactionReuses(provider, backend, actorUuid, "second@example.test");
+  }
+
+  /** A committed snapshot leaves its pooled connection as every ordinary transaction expects it. */
+  @Test
+  void aCommittedSnapshotLeavesItsConnectionOrdinary() throws Exception {
+    java.util.UUID actorUuid = committedActor("snapshot-committed", "kept@example.test");
+    var provider = tenantConnections.resolve(QuarkusPostgreSqlResource.TENANT_ID.toString());
+    int backend;
+    try (var ignored =
+        com.forwardmeasure.jpa.datasource.TransactionIsolationScope.open(
+            java.sql.Connection.TRANSACTION_REPEATABLE_READ, true)) {
+      transaction.begin();
+      try {
+        var reader = provider.getConnection();
+        try {
+          assertEquals("on", setting(reader, "transaction_read_only"));
+          backend = backend(reader);
+          assertEquals("kept@example.test", email(reader, actorUuid));
+        } finally {
+          provider.closeConnection(reader);
+        }
+        transaction.commit();
+      } catch (Exception | Error failure) {
+        transaction.rollback();
+        throw failure;
+      }
+    }
+    assertAnOrdinaryTransactionReuses(provider, backend, actorUuid, "kept@example.test");
+  }
+
+  /**
+   * In an ordinary transaction on the same thread, the pool hands back the snapshot's backend
+   * (Agroal keeps a thread's last connection for it): read committed, writable, in the tenant's
+   * schema, and it sees what other transactions committed.
+   */
+  private void assertAnOrdinaryTransactionReuses(
+      org.hibernate.engine.jdbc.connections.spi.ConnectionProvider provider,
+      int snapshotBackend,
+      java.util.UUID actorUuid,
+      String committedEmail)
+      throws Exception {
+    transaction.begin();
+    try {
+      var connection = provider.getConnection();
+      try {
+        assertEquals(snapshotBackend, backend(connection), "the snapshot's backend is reused");
+        assertEquals("read committed", setting(connection, "transaction_isolation"));
+        assertEquals("off", setting(connection, "transaction_read_only"));
+        assertEquals(QuarkusPostgreSqlResource.SCHEMA.schemaName(), currentSchema(connection));
+        assertEquals(committedEmail, email(connection, actorUuid));
+        assertEquals(1, updateEmail(connection, actorUuid, "written@example.test"));
+      } finally {
+        provider.closeConnection(connection);
+      }
+      transaction.commit();
+    } catch (Exception | Error failure) {
+      transaction.rollback();
+      throw failure;
+    }
+  }
+
+  private java.util.UUID committedActor(String subject, String email) throws Exception {
+    try (TenantScope.Scope ignored = tenantScope.open(QuarkusPostgreSqlResource.TENANT_ID)) {
+      transaction.begin();
+      try {
+        var actor = new com.forwardmeasure.jpa.identity.entity.Actor();
+        actor.setSubjectIdentifier(subject);
+        actor.setIdentityProvider("contract-idp");
+        actor.setType(com.forwardmeasure.jpa.identity.entity.IdentityType.HUMAN);
+        actor.setEmail(email);
+        actors.persist(actor);
+        transaction.commit();
+        return actor.getUuid();
+      } catch (Exception | Error failure) {
+        transaction.rollback();
+        throw failure;
+      }
+    }
+  }
+
+  /**
+   * Commits a change from another thread, which has neither the snapshot's transaction nor its
+   * isolation scope, so its connection is an ordinary autocommit one.
+   */
+  private static void commitEmailElsewhere(
+      org.hibernate.engine.jdbc.connections.spi.ConnectionProvider provider,
+      java.util.UUID actorUuid,
+      String email)
+      throws Exception {
+    var writer =
+        java.util.concurrent.CompletableFuture.supplyAsync(
+            () -> {
+              try {
+                var connection = provider.getConnection();
+                try {
+                  return updateEmail(connection, actorUuid, email);
+                } finally {
+                  provider.closeConnection(connection);
+                }
+              } catch (java.sql.SQLException failure) {
+                throw new IllegalStateException(failure);
+              }
+            },
+            runnable -> new Thread(runnable, "snapshot-writer").start());
+    assertEquals(1, writer.get(30, java.util.concurrent.TimeUnit.SECONDS));
+  }
+
+  private static String setting(java.sql.Connection connection, String name) throws Exception {
+    try (var statement = connection.prepareStatement("SELECT current_setting(?)")) {
+      statement.setString(1, name);
+      try (var result = statement.executeQuery()) {
+        assertTrue(result.next());
+        return result.getString(1);
+      }
+    }
+  }
+
+  private static String currentSchema(java.sql.Connection connection) throws Exception {
+    try (var statement = connection.prepareStatement("SELECT current_schema()");
+        var result = statement.executeQuery()) {
+      assertTrue(result.next());
+      return result.getString(1);
+    }
+  }
+
+  private static int backend(java.sql.Connection connection) throws Exception {
+    try (var statement = connection.prepareStatement("SELECT pg_backend_pid()");
+        var result = statement.executeQuery()) {
+      assertTrue(result.next());
+      return result.getInt(1);
+    }
+  }
+
+  private static String email(java.sql.Connection connection, java.util.UUID actorUuid)
+      throws Exception {
+    try (var statement =
+        connection.prepareStatement("SELECT email FROM identity.actor WHERE uuid = ?")) {
+      statement.setObject(1, actorUuid);
+      try (var result = statement.executeQuery()) {
+        assertTrue(result.next(), "actor " + actorUuid);
+        return result.getString(1);
+      }
+    }
+  }
+
+  private static int updateEmail(
+      java.sql.Connection connection, java.util.UUID actorUuid, String email)
+      throws java.sql.SQLException {
+    try (var statement =
+        connection.prepareStatement("UPDATE identity.actor SET email = ? WHERE uuid = ?")) {
+      statement.setString(1, email);
+      statement.setObject(2, actorUuid);
+      return statement.executeUpdate();
+    }
+  }
+
   @Test
   void frameworkManagedDataSourceRemainsUsableForBootstrapPurposes() throws Exception {
     try (var connection = dataSource.getConnection()) {

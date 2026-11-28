@@ -19,6 +19,7 @@ package com.forwardmeasure.jpa.datasource;
 import com.forwardmeasure.jpa.tenancy.FunctionalSchema;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.Objects;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -31,8 +32,8 @@ import org.slf4j.LoggerFactory;
  * schema: a routing failure (no tenant bound, tenant not registered or not active, registry closed)
  * is logged with both and rethrown as it is, and a JDBC failure is rethrown as a {@link
  * SQLException} whose message names both, with the same SQL state and vendor code and the original
- * failure as its cause. Inside a {@link TransactionIsolationScope}, the connection's isolation and
- * read-only mode are set first.
+ * failure as its cause. Inside a {@link TransactionIsolationScope}, the transaction's isolation and
+ * access mode are requested first, before the schema is selected.
  */
 public final class TenantConnections {
   private static final Logger LOG = LoggerFactory.getLogger(TenantConnections.class);
@@ -61,26 +62,78 @@ public final class TenantConnections {
           failure.toString());
       throw failure;
     }
-    try {
-      // A requested isolation must be set before the first statement: selecting the schema opens
-      // the database transaction when the pool hands out a connection outside autocommit.
-      TransactionIsolationScope isolation = TransactionIsolationScope.current();
-      if (isolation != null) {
-        connection.setTransactionIsolation(isolation.isolation());
-        connection.setReadOnly(isolation.readOnly());
+    TransactionIsolationScope isolation = TransactionIsolationScope.current();
+    if (isolation != null) {
+      try {
+        requestCharacteristics(connection, isolation);
+      } catch (SQLException failure) {
+        throw closedAfter(
+            connection,
+            described(
+                "start the transaction as " + characteristics(isolation),
+                tenantId,
+                schema,
+                failure));
       }
+    }
+    try {
       connection.setSchema(schema.schemaName());
       return connection;
     } catch (SQLException failure) {
-      SQLException described =
-          described("select the schema on a connection", tenantId, schema, failure);
-      try {
-        connection.close();
-      } catch (SQLException closeFailure) {
-        described.addSuppressed(closeFailure);
-      }
-      throw described;
+      throw closedAfter(
+          connection, described("select the schema on a connection", tenantId, schema, failure));
     }
+  }
+
+  /**
+   * Gives the scope's transaction its isolation and access mode before the first query. On a
+   * connection outside autocommit, which is how a JTA pool hands one out enlisted in the running
+   * transaction, they're set for that database transaction only: PostgreSQL applies them until it
+   * commits or rolls back, so the pool's next borrower is unaffected. This can't go through JDBC's
+   * setters: Agroal refuses {@code setReadOnly} on an enlisted connection, whatever the value, and
+   * pgjdbc's isolation setter changes the session default. It runs before the schema is selected,
+   * so it precedes every query, and running it again on the same transaction with the same
+   * characteristics is harmless. On an autocommit connection, which has no transaction yet, the
+   * JDBC setters apply them to the transaction it starts next, and the pool restores them on
+   * return.
+   */
+  private static void requestCharacteristics(
+      Connection connection, TransactionIsolationScope isolation) throws SQLException {
+    if (connection.getAutoCommit()) {
+      connection.setTransactionIsolation(isolation.isolation());
+      connection.setReadOnly(isolation.readOnly());
+      return;
+    }
+    try (Statement statement = connection.createStatement()) {
+      statement.execute("SET TRANSACTION " + characteristics(isolation));
+    }
+  }
+
+  /**
+   * The scope's characteristics in PostgreSQL's words, such as {@code ISOLATION LEVEL REPEATABLE
+   * READ, READ ONLY}.
+   */
+  static String characteristics(TransactionIsolationScope isolation) {
+    String level =
+        switch (isolation.isolation()) {
+          case Connection.TRANSACTION_READ_COMMITTED -> "READ COMMITTED";
+          case Connection.TRANSACTION_REPEATABLE_READ -> "REPEATABLE READ";
+          case Connection.TRANSACTION_SERIALIZABLE -> "SERIALIZABLE";
+          default ->
+              throw new IllegalStateException(
+                  "Isolation must be READ COMMITTED, REPEATABLE READ or SERIALIZABLE, not "
+                      + isolation.isolation());
+        };
+    return "ISOLATION LEVEL " + level + ", " + (isolation.readOnly() ? "READ ONLY" : "READ WRITE");
+  }
+
+  private static SQLException closedAfter(Connection connection, SQLException described) {
+    try {
+      connection.close();
+    } catch (SQLException closeFailure) {
+      described.addSuppressed(closeFailure);
+    }
+    return described;
   }
 
   private static SQLException described(
