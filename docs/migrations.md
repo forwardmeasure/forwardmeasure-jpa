@@ -10,6 +10,17 @@ per table, with no patch changesets (no ALTERs, data moves or backfills layered
 on earlier changesets). Constraint or sequence-ownership SQL that Liquibase OSS
 cannot express as a tag lives inside the same create changeset.
 
+**Frozen since 2026-11-28 (owner):** deployed installations are no longer reset
+on every schema change. The changesets they have run are recorded in
+`forwardmeasure-platform/scripts/deployed-changesets.json` and are never edited
+or removed. Until the next planned data reset, a schema change is a new
+changeset appended after them, and it may alter or backfill. Each such
+changeset, and any code that copes with rows written before it, is listed in
+`forwardmeasure-platform/docs/schema-fold-ledger.md` with how it folds back into
+the creates. At that reset the ledger is applied, so the rule above holds again.
+`python3 scripts/check-migration-baselines.py` (forwardmeasure-platform) checks
+both.
+
 `forwardmeasure-jpa-liquibase` is a library. It supplies:
 
 - `db/changelog/forwardmeasure-jpa-identity.xml`, the tenant's identity schema;
