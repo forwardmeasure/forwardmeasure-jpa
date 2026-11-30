@@ -157,7 +157,7 @@ public final class TenantRegistry {
 
   /**
    * Records {@code organizationId}, the tenant's Keycloak Organization id, on {@code tenantId}'s
-   * registration (changeset platform-registry-004). A tenant's Organization never changes:
+   * registration. A tenant's Organization never changes:
    * recording the same id again is a no-op, and a different one is refused as the integrity failure
    * it is.
    *
