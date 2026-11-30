@@ -120,4 +120,12 @@
         <addPrimaryKey tableName="lifecycle_admission_lease" columnNames="instance_id,slot" constraintName="pk_lifecycle_admission_lease" />
         <sql>ALTER TABLE lifecycle_admission_lease ADD CONSTRAINT ck_admission_lease_state CHECK ((state = 'free' AND holder_token IS NULL AND claim_deadline IS NULL AND expires_at IS NULL) OR (state = 'claimed' AND holder_token IS NOT NULL AND tenant_id IS NOT NULL AND operation_id IS NOT NULL AND claim_deadline IS NOT NULL AND expires_at IS NULL) OR (state = 'registered' AND holder_token IS NOT NULL AND tenant_id IS NOT NULL AND operation_id IS NOT NULL AND claim_deadline IS NOT NULL AND expires_at IS NOT NULL))</sql>
     </changeSet>
+    <changeSet id="platform-registry-004-tenant-organization" author="forwardmeasure">
+        <comment>The tenant's Keycloak Organization id, recorded by tenant provisioning; it never changes once recorded.</comment>
+        <addColumn tableName="tenant_registry">
+            <column name="organization_id" type="VARCHAR(255)"/>
+        </addColumn>
+        <!-- Tenant provisioning's login records it, on the rows tenant_registry_read_limit lets it see. -->
+        <sql>CREATE POLICY tenant_registry_record_organization ON tenant_registry FOR UPDATE USING (tenant_registry_row_visible(alias)) WITH CHECK (tenant_registry_row_visible(alias))</sql>
+    </changeSet>
 </databaseChangeLog>

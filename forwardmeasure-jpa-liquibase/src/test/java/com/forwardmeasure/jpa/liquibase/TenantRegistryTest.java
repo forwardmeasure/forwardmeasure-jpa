@@ -69,6 +69,34 @@ class TenantRegistryTest {
     assertEquals("default", record.cell());
   }
 
+  /**
+   * A tenant's Keycloak Organization is recorded once by provisioning and read back for the active
+   * tenant; recording it again is a no-op, another one is refused, and an unregistered tenant is
+   * refused.
+   */
+  @Test
+  void recordsTheTenantsOrganizationOnceAndReadsItBack(PostgreSqlTestContainer database) {
+    TenantRegistry registry = new TenantRegistry(database.dataSource());
+    registry.migrate();
+    String alias = randomAlias();
+    Did tenantDid = didFor(alias);
+    TenantId tenantId = TenantId.forDid(tenantDid);
+    registry.register(tenantDid, alias, TenantDatabase.forAlias(alias), "default");
+
+    assertEquals(Optional.empty(), registry.organization(tenantId), "Not recorded yet");
+    registry.recordOrganization(tenantId, "organization-1");
+    assertEquals(Optional.of("organization-1"), registry.organization(tenantId));
+    registry.recordOrganization(tenantId, "organization-1");
+    assertThrows(
+        TenantRegistryException.class,
+        () -> registry.recordOrganization(tenantId, "organization-2"));
+    assertEquals(Optional.of("organization-1"), registry.organization(tenantId));
+    TenantId unregistered = TenantId.forDid(didFor(randomAlias()));
+    assertThrows(
+        TenantRegistryException.class,
+        () -> registry.recordOrganization(unregistered, "organization-1"));
+  }
+
   @Test
   void reRegisteringTheSameTenantIsIdempotentAndUpdatesInPlace(PostgreSqlTestContainer database) {
     TenantRegistry registry = new TenantRegistry(database.dataSource());

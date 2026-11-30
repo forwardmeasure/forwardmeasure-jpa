@@ -155,6 +155,71 @@ public final class TenantRegistry {
     }
   }
 
+  /**
+   * Records {@code organizationId}, the tenant's Keycloak Organization id, on {@code tenantId}'s
+   * registration (changeset platform-registry-004). A tenant's Organization never changes:
+   * recording the same id again is a no-op, and a different one is refused as the integrity failure
+   * it is.
+   *
+   * @throws TenantRegistryException when the tenant is not registered, already records another
+   *     Organization, or the registry cannot be written
+   */
+  public void recordOrganization(TenantId tenantId, String organizationId) {
+    Objects.requireNonNull(tenantId, "tenantId");
+    requireNonBlank(organizationId, "organizationId");
+    String sql =
+        "UPDATE tenant_registry SET organization_id = ?, updated_at = CURRENT_TIMESTAMP WHERE"
+            + " tenant_id = ? AND (organization_id IS NULL OR organization_id = ?)";
+    try (Connection connection = dataSource.getConnection();
+        PreparedStatement statement = connection.prepareStatement(sql)) {
+      statement.setString(1, organizationId);
+      statement.setObject(2, tenantId.value());
+      statement.setString(3, organizationId);
+      if (statement.executeUpdate() == 1) return;
+    } catch (SQLException exception) {
+      throw new TenantRegistryException(
+          "could not record the Organization of tenant " + tenantId, exception);
+    }
+    String recorded = organization(tenantId, false).orElse(null);
+    throw new TenantRegistryException(
+        recorded == null
+            ? "tenant " + tenantId + " is not registered"
+            : "tenant "
+                + tenantId
+                + " already records Organization "
+                + recorded
+                + ", not "
+                + organizationId,
+        null);
+  }
+
+  /**
+   * The Keycloak Organization id of the active tenant {@code tenantId}, or empty when the tenant is
+   * not active or provisioning has not recorded it yet.
+   */
+  public Optional<String> organization(TenantId tenantId) {
+    return organization(tenantId, true);
+  }
+
+  private Optional<String> organization(TenantId tenantId, boolean activeOnly) {
+    Objects.requireNonNull(tenantId, "tenantId");
+    String sql =
+        "SELECT organization_id FROM tenant_registry WHERE tenant_id = ?"
+            + (activeOnly ? " AND status = ?" : "");
+    try (Connection connection = dataSource.getConnection();
+        PreparedStatement statement = connection.prepareStatement(sql)) {
+      statement.setObject(1, tenantId.value());
+      if (activeOnly) statement.setString(2, Status.ACTIVE.name());
+      try (ResultSet resultSet = statement.executeQuery()) {
+        if (!resultSet.next()) return Optional.empty();
+        return Optional.ofNullable(resultSet.getString("organization_id"));
+      }
+    } catch (SQLException exception) {
+      throw new TenantRegistryException(
+          "could not read the Organization of tenant " + tenantId, exception);
+    }
+  }
+
   /** Every registered tenant, active or not, ordered by when it was first registered. */
   public List<TenantRecord> list() {
     String sql =
