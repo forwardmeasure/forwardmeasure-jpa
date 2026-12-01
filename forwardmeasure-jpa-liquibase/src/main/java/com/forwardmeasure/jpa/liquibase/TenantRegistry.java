@@ -157,9 +157,8 @@ public final class TenantRegistry {
 
   /**
    * Records {@code organizationId}, the tenant's Keycloak Organization id, on {@code tenantId}'s
-   * registration. A tenant's Organization never changes:
-   * recording the same id again is a no-op, and a different one is refused as the integrity failure
-   * it is.
+   * registration. A tenant's Organization never changes: recording the same id again is a no-op,
+   * and a different one is refused as the integrity failure it is.
    *
    * @throws TenantRegistryException when the tenant is not registered, already records another
    *     Organization, or the registry cannot be written
