@@ -120,12 +120,15 @@ class MicronautTransactionalServiceProxyTest {
    * Micronaut's transaction engine, beginning and ending Hibernate transactions as its own does.
    */
   static final class Transactions extends AbstractDefaultTransactionOperations<Session> {
+    io.micronaut.transaction.TransactionDefinition lastDefinition;
+
     Transactions(StandInSessions sessions) {
       super(sessions, sessions);
     }
 
     @Override
     protected void doBegin(DefaultTransactionStatus<Session> status) {
+      lastDefinition = status.getTransactionDefinition();
       status.setTransaction(status.getConnection().beginTransaction());
     }
 
@@ -197,6 +200,44 @@ class MicronautTransactionalServiceProxyTest {
 
   private Work proxied(Work work) {
     return MicronautTransactionalServiceProxy.create(Work.class, work, beans);
+  }
+
+  @Test
+  void aSnapshotUsesItsOwnReadOnlyRepeatableReadTransactionAndLeavesTheCallerUnchanged() {
+    var adapter = new MicronautRepositoryTransactions(transactions);
+    adapter.execute(
+        () -> {
+          var writer = transactions.getConnection();
+          var writerDefinition = transactions.lastDefinition;
+          var failure = new IllegalStateException("reader failed");
+          assertEquals(
+              failure,
+              assertThrows(
+                  IllegalStateException.class,
+                  () ->
+                      adapter.readSnapshot(
+                          () -> {
+                            org.junit.jupiter.api.Assertions.assertNotSame(
+                                writer, transactions.getConnection());
+                            var definition = transactions.lastDefinition;
+                            assertEquals(
+                                io.micronaut.transaction.TransactionDefinition.Propagation
+                                    .REQUIRES_NEW,
+                                definition.getPropagationBehavior());
+                            assertEquals(
+                                io.micronaut.transaction.TransactionDefinition.Isolation
+                                    .REPEATABLE_READ,
+                                definition.getIsolationLevel().orElseThrow());
+                            assertTrue(definition.isReadOnly().orElseThrow());
+                            throw failure;
+                          })));
+          org.junit.jupiter.api.Assertions.assertSame(writer, transactions.getConnection());
+          assertFalse(writerDefinition.isReadOnly().orElse(false));
+          return null;
+        });
+    assertEquals(2, sessions.begun.get());
+    assertEquals(1, sessions.rolledBack.get());
+    assertEquals(1, sessions.committed.get());
   }
 
   @Test

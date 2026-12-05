@@ -43,9 +43,24 @@ public final class MicronautRepositoryTransactions {
   }
 
   public <T> T execute(Supplier<T> work) {
+    return execute(work, false);
+  }
+
+  /** A new, read-only transaction on the tenant connection at repeatable-read isolation. */
+  public <T> T readSnapshot(Supplier<T> work) {
+    return execute(work, true);
+  }
+
+  private <T> T execute(Supplier<T> work, boolean snapshot) {
+    Objects.requireNonNull(work, "work");
     var definition =
         new io.micronaut.transaction.support.DefaultTransactionDefinition(
             io.micronaut.transaction.TransactionDefinition.Propagation.REQUIRES_NEW);
+    if (snapshot) {
+      definition.setIsolationLevel(
+          io.micronaut.transaction.TransactionDefinition.Isolation.REPEATABLE_READ);
+      definition.setReadOnly(true);
+    }
     RuntimeException[] workFailure = new RuntimeException[1];
     try {
       return transactions.execute(
