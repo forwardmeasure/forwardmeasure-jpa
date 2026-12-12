@@ -23,6 +23,7 @@ import com.forwardmeasure.jpa.asynctask.model.AsyncTaskStatus;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskType;
 import com.forwardmeasure.jpa.core.entity.AuditedEntity;
 import com.forwardmeasure.jpa.identity.entity.Actor;
+import com.forwardmeasure.platform.typeddata.PassThrough;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
@@ -105,6 +106,7 @@ public class AsyncTask extends AuditedEntity<Long> {
   @JoinColumn(name = "actor_id", referencedColumnName = "id")
   private Actor actor;
 
+  @PassThrough(HANDLER_RESULT)
   @JdbcTypeCode(SqlTypes.JSON)
   @Column(name = "result_payload")
   private Map<String, Object> resultPayload;
@@ -114,8 +116,9 @@ public class AsyncTask extends AuditedEntity<Long> {
 
   @JdbcTypeCode(SqlTypes.JSON)
   @Column(name = "progress_payload")
-  private Map<String, Object> progressPayload;
+  private TaskProgress progressPayload;
 
+  @PassThrough(HANDLER_INPUT)
   @JdbcTypeCode(SqlTypes.JSON)
   @Column(name = "input_payload_json")
   private Map<String, Object> inputPayload;
@@ -128,7 +131,7 @@ public class AsyncTask extends AuditedEntity<Long> {
 
   @JdbcTypeCode(SqlTypes.JSON)
   @Column(name = "error_detail")
-  private Map<String, Object> errorDetail;
+  private TaskFailureDetail errorDetail;
 
   /**
    * When this task's record may be deleted. Empty while the task runs; set when it finishes, to the
@@ -161,10 +164,63 @@ public class AsyncTask extends AuditedEntity<Long> {
   @Column(name = "dispatch_event_type", length = 255)
   private String dispatchEventType;
 
+  @PassThrough(INVOCATION_METADATA)
   @JdbcTypeCode(SqlTypes.JSON)
   @Column(name = "invocation_metadata_json")
   @Builder.Default
   private Map<String, Object> invocationMetadata = new LinkedHashMap<>();
+
+  private static final String HANDLER_INPUT =
+      "The task type owns the request document passed to its handler";
+  private static final String HANDLER_RESULT =
+      "The task type owns the result document produced by its handler";
+  private static final String INVOCATION_METADATA =
+      "Dispatch metadata supplied by the calling product; the shared task store does not interpret"
+          + " its members";
+
+  public Map<String, Object> getProgressPayload() {
+    return progressPayload == null ? null : progressPayload.members();
+  }
+
+  public void setProgressPayload(Map<String, Object> progress) {
+    progressPayload = TaskProgress.from(progress);
+  }
+
+  public Map<String, Object> getErrorDetail() {
+    return errorDetail == null ? null : errorDetail.members();
+  }
+
+  public void setErrorDetail(Map<String, Object> detail) {
+    errorDetail = TaskFailureDetail.from(detail);
+  }
+
+  /** The failed attempt count kept at exhaustion, including for a task subsequently resumed. */
+  public int recordedFailureAttempts() {
+    return errorDetail == null ? attemptCount : errorDetail.attemptsOr(attemptCount);
+  }
+
+  public abstract static class AsyncTaskBuilder<
+          C extends AsyncTask, B extends AsyncTaskBuilder<C, B>>
+      extends AuditedEntity.AuditedEntityBuilder<Long, C, B> {
+    @PassThrough(HANDLER_INPUT)
+    private Map<String, Object> inputPayload;
+
+    @PassThrough(HANDLER_RESULT)
+    private Map<String, Object> resultPayload;
+
+    public B progressPayload(Map<String, Object> progress) {
+      this.progressPayload = TaskProgress.from(progress);
+      return self();
+    }
+
+    @PassThrough(INVOCATION_METADATA)
+    private Map<String, Object> invocationMetadata$value;
+
+    public B errorDetail(Map<String, Object> detail) {
+      this.errorDetail = TaskFailureDetail.from(detail);
+      return self();
+    }
+  }
 
   public boolean isPending() {
     return status == AsyncTaskStatus.ACCEPTED;
@@ -237,36 +293,21 @@ public class AsyncTask extends AuditedEntity<Long> {
 
   public void markProgress(Map<String, Object> payload) {
     requireActive("record progress");
-    if (payload == null || payload.isEmpty()) {
-      progressPayload = null;
-      return;
-    }
-    Map<String, Object> progress =
-        progressPayload == null ? new LinkedHashMap<>() : new LinkedHashMap<>(progressPayload);
-    progress.putAll(payload);
-    progressPayload = progress;
+    progressPayload =
+        payload == null || payload.isEmpty() ? null : TaskProgress.merge(progressPayload, payload);
   }
 
   public void deferCompletion(Map<String, Object> payload) {
     requireStatus(AsyncTaskStatus.PROCESSING, "defer completion");
     status = AsyncTaskStatus.PROCESSING;
-    Map<String, Object> progress =
-        progressPayload == null ? new LinkedHashMap<>() : new LinkedHashMap<>(progressPayload);
-    if (payload != null) {
-      progress.putAll(payload);
-    }
-    progress.put("phase", "AWAITING_DOWNSTREAM_PROCESSING");
-    progress.putIfAbsent("records_materialized", 0L);
-    progress.putIfAbsent("work_units_completed", 0L);
+    var progress = TaskProgress.awaiting(progressPayload, payload);
     progressPayload = progress;
     processingOwner = DOWNSTREAM_COMPLETION_OWNER;
     processingLeaseExpiresAt = null;
 
-    long expected = numberValue(progress.get("work_units_expected"), -1L);
-    long completed = numberValue(progress.get("work_units_completed"), 0L);
-    if (expected >= 0L && completed >= expected) {
-      progress.put("phase", "COMPLETED");
-      markCompleted(progress);
+    if (progress.work().isComplete()) {
+      progress.completed();
+      markCompleted(progress.members());
     }
   }
 
@@ -308,17 +349,16 @@ public class AsyncTask extends AuditedEntity<Long> {
     }
     if (policy == null) throw new IllegalArgumentException("policy must not be null");
     if (attemptCount >= policy.attempts()) {
-      Map<String, Object> exhausted = new LinkedHashMap<>();
-      if (detail != null) exhausted.putAll(detail);
-      exhausted.put("failed_code", code);
-      exhausted.put("attempts", attemptCount);
-      recordFailure(AsyncTaskRetryPolicy.DEPENDENCY_UNAVAILABLE, summary, exhausted);
+      recordFailure(
+          AsyncTaskRetryPolicy.DEPENDENCY_UNAVAILABLE,
+          summary,
+          TaskFailureDetail.exhausted(code, attemptCount, detail));
       nextRetryAt = null;
       status = AsyncTaskStatus.FAILED;
       finish();
       return;
     }
-    recordFailure(code, summary, detail);
+    recordFailure(code, summary, TaskFailureDetail.from(copy(detail)));
     nextRetryAt = now().plus(retryDelay == null ? policy.delayAfter(attemptCount) : retryDelay);
     status = AsyncTaskStatus.ACCEPTED;
   }
@@ -372,16 +412,16 @@ public class AsyncTask extends AuditedEntity<Long> {
   /** Ends the task as failed: the failure is one no further attempt can change. */
   public void markFailedPermanently(String code, String summary, Map<String, Object> detail) {
     requireStatus(AsyncTaskStatus.PROCESSING, "fail");
-    recordFailure(code, summary, detail);
+    recordFailure(code, summary, TaskFailureDetail.from(copy(detail)));
     nextRetryAt = null;
     status = AsyncTaskStatus.FAILED;
     finish();
   }
 
-  private void recordFailure(String code, String summary, Map<String, Object> detail) {
+  private void recordFailure(String code, String summary, TaskFailureDetail detail) {
     errorCode = code;
     errorMessage = summary;
-    errorDetail = copy(detail);
+    errorDetail = detail;
     clearProcessingLease();
   }
 
@@ -450,9 +490,5 @@ public class AsyncTask extends AuditedEntity<Long> {
 
   private static Map<String, Object> copy(Map<String, Object> value) {
     return value == null ? null : new LinkedHashMap<>(value);
-  }
-
-  private static long numberValue(Object value, long fallback) {
-    return value instanceof Number number ? number.longValue() : fallback;
   }
 }

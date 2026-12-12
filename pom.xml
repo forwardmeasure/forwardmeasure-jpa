@@ -69,6 +69,7 @@
         <module>forwardmeasure-jpa-spring</module>
         <module>forwardmeasure-jpa-micronaut</module>
         <module>forwardmeasure-jpa-coverage</module>
+        <module>forwardmeasure-jpa-architecture-tests</module>
     </modules>
 
     <dependencyManagement>

@@ -29,6 +29,10 @@
     <name>ForwardMeasure JPA Async Task</name>
 
     <dependencies>
+    <dependency>
+      <groupId>com.forwardmeasure.platform</groupId>
+      <artifactId>forwardmeasure-platform-typed-data</artifactId>
+    </dependency>
         <dependency>
             <groupId>jakarta.inject</groupId>
             <artifactId>jakarta.inject-api</artifactId>
