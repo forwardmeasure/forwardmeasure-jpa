@@ -48,6 +48,9 @@ public final class KeysetValues {
         || value instanceof Integer
         || value instanceof Short
         || value instanceof BigInteger
+        // Double and Float print the shortest digits that read back as the same value.
+        || value instanceof Double
+        || value instanceof Float
         || value instanceof Boolean) {
       return value.toString();
     }
@@ -76,6 +79,8 @@ public final class KeysetValues {
       if (type == Short.class || type == short.class) return Short.valueOf(value);
       if (type == BigInteger.class) return new BigInteger(value);
       if (type == BigDecimal.class) return new BigDecimal(value);
+      if (type == Double.class || type == double.class) return Double.valueOf(value);
+      if (type == Float.class || type == float.class) return Float.valueOf(value);
       if (type == Boolean.class || type == boolean.class) {
         if (!"true".equals(value) && !"false".equals(value)) {
           throw new IllegalArgumentException("not true or false");

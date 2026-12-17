@@ -140,12 +140,22 @@ class KeysetCursorTest {
         KeysetValues.parse(
             SortDirection.class, KeysetValues.format(SortDirection.DESCENDING), "direction"));
     assertEquals(Boolean.TRUE, KeysetValues.parse(Boolean.class, "true", "active"));
+    for (double score : new double[] {0.1 + 0.2, 1.0 / 3, Double.MIN_VALUE, 1e300, 0}) {
+      assertEquals(score, KeysetValues.parse(double.class, KeysetValues.format(score), "score"));
+    }
+    assertEquals(0.1f, KeysetValues.parse(Float.class, KeysetValues.format(0.1f), "rank"));
   }
 
   @Test
   void aValueThatIsNotOfItsAttributesTypeIsAnInvalidCursor() {
     for (Class<?> type :
-        List.of(UUID.class, Instant.class, Long.class, SortDirection.class, Boolean.class)) {
+        List.of(
+            UUID.class,
+            Instant.class,
+            Long.class,
+            Double.class,
+            SortDirection.class,
+            Boolean.class)) {
       InvalidKeysetCursorException refused =
           assertThrows(
               InvalidKeysetCursorException.class,
