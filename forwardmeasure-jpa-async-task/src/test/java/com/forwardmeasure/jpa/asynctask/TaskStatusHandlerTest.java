@@ -24,10 +24,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.forwardmeasure.jpa.asynctask.entity.AsyncTask;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskStatus;
+import com.forwardmeasure.jpa.asynctask.model.TaskErrorReport;
+import com.forwardmeasure.jpa.asynctask.model.TaskStatusReport;
 import com.forwardmeasure.jpa.asynctask.repository.AsyncTaskRepository;
 import com.forwardmeasure.jpa.asynctask.service.TaskStatusHandler;
 import com.forwardmeasure.jpa.asynctask.service.impl.AsyncTaskServiceImpl;
 import com.forwardmeasure.jpa.asynctask.support.TestAsyncTaskType;
+import com.forwardmeasure.platform.api.ContractJson;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Map;
@@ -43,17 +46,19 @@ class TaskStatusHandlerTest {
     task.markFailedPermanently("PROCESSOR_FAILED", "Processor failed", Map.of("step", "extract"));
     TaskStatusHandler handler = handler();
 
-    Map<String, Object> projection = handler.buildStatusMap(task, "/");
+    var projection = handler.statusReport(task, "/");
 
-    assertEquals("failed", projection.get("status"));
-    assertEquals("/tasks/" + task.getUuid() + "/status", projection.get("location"));
+    assertEquals("failed", projection.getStatus());
+    assertEquals("/tasks/" + task.getUuid() + "/status", projection.getLocation());
     assertEquals(
-        Map.of(
-            "error_code", "PROCESSOR_FAILED",
-            "error_message", "Processor failed",
-            "error_detail", Map.of("step", "extract")),
-        projection.get("error"));
-    assertFalse(projection.containsKey("max_attempts"), "a task has no attempt budget");
+        new TaskErrorReport()
+            .errorCode("PROCESSOR_FAILED")
+            .errorMessage("Processor failed")
+            .errorDetail(Map.of("step", "extract")),
+        projection.getError());
+    assertFalse(
+        ContractJson.names(TaskStatusReport.class).contains("max_attempts"),
+        "a task has no attempt budget");
     assertTrue(handler.isFailed(task));
     assertFalse(handler.isPending(task));
   }
@@ -64,10 +69,10 @@ class TaskStatusHandlerTest {
     task.markCancelled();
     TaskStatusHandler handler = handler();
 
-    Map<String, Object> projection = handler.buildStatusMap(task, null);
+    var projection = handler.statusReport(task, null);
 
-    assertEquals("cancelled", projection.get("status"));
-    assertNull(projection.get("error"));
+    assertEquals("cancelled", projection.getStatus());
+    assertNull(projection.getError());
     assertTrue(handler.isCancelled(task));
   }
 
@@ -129,16 +134,16 @@ class TaskStatusHandlerTest {
     task.setResourceType(null);
     task.setTaskResourceId(null);
     task.setErrorMessage("message-only failure");
-    var projection = handler.buildStatusMap(task, "/api");
-    assertEquals("", projection.get("resource_type"));
-    assertEquals("", projection.get("resource_id"));
-    Map<?, ?> error = (Map<?, ?>) projection.get("error");
-    assertEquals("message-only failure", error.get("error_message"));
-    assertNull(error.get("error_code"));
+    var projection = handler.statusReport(task, "/api");
+    assertEquals("", projection.getResourceType());
+    assertEquals("", projection.getResourceId());
+    var error = projection.getError();
+    assertEquals("message-only failure", error.getErrorMessage());
+    assertNull(error.getErrorCode());
     task.setErrorMessage(null);
     task.setErrorDetail(Map.of("reason", "detail-only failure"));
-    error = (Map<?, ?>) handler.buildStatusMap(task, "/api").get("error");
-    assertEquals(Map.of("reason", "detail-only failure"), error.get("error_detail"));
-    assertNull(error.get("error_message"));
+    error = handler.statusReport(task, "/api").getError();
+    assertEquals(Map.of("reason", "detail-only failure"), error.getErrorDetail());
+    assertNull(error.getErrorMessage());
   }
 }

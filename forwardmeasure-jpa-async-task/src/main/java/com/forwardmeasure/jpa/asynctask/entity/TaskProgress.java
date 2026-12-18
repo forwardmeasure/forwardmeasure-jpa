@@ -18,6 +18,8 @@ package com.forwardmeasure.jpa.asynctask.entity;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
+import com.forwardmeasure.jpa.asynctask.model.TaskWorkProgress;
+import com.forwardmeasure.platform.api.ContractJson;
 import com.forwardmeasure.platform.typeddata.PassThrough;
 import java.io.Serializable;
 import java.util.LinkedHashMap;
@@ -31,11 +33,6 @@ record TaskProgress(
                 + " here")
         Map<String, Object> members)
     implements Serializable {
-  private static final String PHASE = "phase";
-  private static final String MATERIALIZED = "records_materialized";
-  private static final String EXPECTED = "work_units_expected";
-  private static final String COMPLETED = "work_units_completed";
-
   @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
   TaskProgress {}
 
@@ -52,22 +49,40 @@ record TaskProgress(
 
   static TaskProgress awaiting(TaskProgress prior, Map<String, Object> update) {
     var progress = merge(prior, update);
-    progress.members.put(PHASE, "AWAITING_DOWNSTREAM_PROCESSING");
-    progress.members.putIfAbsent(MATERIALIZED, 0L);
-    progress.members.putIfAbsent(COMPLETED, 0L);
+    var known = progress.downstream();
+    progress.members.putAll(
+        ContractJson.members(
+            new TaskWorkProgress()
+                .phase("AWAITING_DOWNSTREAM_PROCESSING")
+                .recordsMaterialized(known.getRecordsMaterialized() == null ? 0L : null)
+                .workUnitsCompleted(known.getWorkUnitsCompleted() == null ? 0L : null)));
     return progress;
   }
 
   void completed() {
-    members.put(PHASE, "COMPLETED");
+    members.putAll(ContractJson.members(new TaskWorkProgress().phase("COMPLETED")));
   }
 
   Work work() {
-    return new Work(count(members.get(EXPECTED), -1), count(members.get(COMPLETED), 0));
+    var known = downstream();
+    return new Work(
+        known.getWorkUnitsExpected() == null ? -1 : known.getWorkUnitsExpected(),
+        known.getWorkUnitsCompleted() == null ? 0 : known.getWorkUnitsCompleted());
   }
 
-  private static long count(Object value, long fallback) {
-    return value instanceof Number number ? number.longValue() : fallback;
+  /** The store's downstream work counters among the task's own members; none when unreadable. */
+  private TaskWorkProgress downstream() {
+    try {
+      return ContractJson.fromMembers(members, TaskWorkProgress.class);
+    } catch (IllegalArgumentException notTheStores) {
+      // The task's own members may use a counter's name for something else.
+      System.getLogger(TaskProgress.class.getName())
+          .log(
+              System.Logger.Level.DEBUG,
+              "A progress document holds no downstream counters the store can read",
+              notTheStores);
+      return new TaskWorkProgress();
+    }
   }
 
   record Work(long expected, long completed) {

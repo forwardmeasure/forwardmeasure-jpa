@@ -20,11 +20,19 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.forwardmeasure.jpa.asynctask.model.TaskWorkProgress;
+import com.forwardmeasure.platform.api.ContractJson;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class TaskProgressTest {
+  private static final String WORK_UNITS_EXPECTED =
+      ContractJson.name(TaskWorkProgress::getWorkUnitsExpected);
+  private static final String WORK_UNITS_COMPLETED =
+      ContractJson.name(TaskWorkProgress::getWorkUnitsCompleted);
+  private static final String PHASE = ContractJson.name(TaskWorkProgress::getPhase);
+
   private final ObjectMapper json = new ObjectMapper();
 
   @Test
@@ -38,14 +46,14 @@ class TaskProgressTest {
     assertEquals(document, json.valueToTree(progress));
     assertEquals(new TaskProgress.Work(-1, 0), progress.work());
 
-    var waiting = TaskProgress.awaiting(progress, Map.of("work_units_expected", 2));
-    assertEquals("pending", progress.members().get("work_units_expected"));
+    var waiting = TaskProgress.awaiting(progress, Map.of(WORK_UNITS_EXPECTED, 2));
+    assertEquals("pending", progress.members().get(WORK_UNITS_EXPECTED));
     assertEquals(new TaskProgress.Work(2, 0), waiting.work());
     assertEquals(false, waiting.work().isComplete());
-    var finished = TaskProgress.merge(waiting, Map.of("work_units_completed", 2));
+    var finished = TaskProgress.merge(waiting, Map.of(WORK_UNITS_COMPLETED, 2));
     assertEquals(true, finished.work().isComplete());
     finished.completed();
-    assertEquals("COMPLETED", finished.members().get("phase"));
+    assertEquals("COMPLETED", finished.members().get(PHASE));
     assertEquals(document.get("rows"), json.valueToTree(finished).get("rows"));
   }
 

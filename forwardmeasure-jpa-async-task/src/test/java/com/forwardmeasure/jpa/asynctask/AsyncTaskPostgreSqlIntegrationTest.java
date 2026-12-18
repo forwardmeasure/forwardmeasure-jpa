@@ -113,9 +113,9 @@ class AsyncTaskPostgreSqlIntegrationTest {
                     .size());
 
             TaskStatusHandler status = new TaskStatusHandler(context.tasks(), new ObjectMapper());
-            Map<String, Object> projection = status.buildStatusMap(completed, "/api/v1");
-            assertEquals("completed", projection.get("status"));
-            assertEquals("/api/v1/tasks/" + taskId + "/status", projection.get("location"));
+            var projection = status.statusReport(completed, "/api/v1");
+            assertEquals("completed", projection.getStatus());
+            assertEquals("/api/v1/tasks/" + taskId + "/status", projection.getLocation());
             return null;
           });
     }

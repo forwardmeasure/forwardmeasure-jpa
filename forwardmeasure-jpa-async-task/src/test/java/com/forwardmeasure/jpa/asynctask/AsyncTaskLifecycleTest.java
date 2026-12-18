@@ -28,6 +28,9 @@ import com.forwardmeasure.jpa.asynctask.model.AsyncTaskRetryPolicy;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskStatus;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskType;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskTypeDefinition;
+import com.forwardmeasure.jpa.asynctask.model.TaskRetryExhaustion;
+import com.forwardmeasure.jpa.asynctask.model.TaskWorkProgress;
+import com.forwardmeasure.platform.api.ContractJson;
 import com.forwardmeasure.platform.retry.DependencyRetry;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -37,6 +40,12 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class AsyncTaskLifecycleTest {
+  private static final String FAILED_CODE = ContractJson.name(TaskRetryExhaustion::getFailedCode);
+  private static final String WORK_UNITS_EXPECTED =
+      ContractJson.name(TaskWorkProgress::getWorkUnitsExpected);
+  private static final String WORK_UNITS_COMPLETED =
+      ContractJson.name(TaskWorkProgress::getWorkUnitsCompleted);
+  private static final String PHASE = ContractJson.name(TaskWorkProgress::getPhase);
 
   @Test
   void startsProcessingAndRecordsFirstAttemptAndLease() {
@@ -90,7 +99,7 @@ class AsyncTaskLifecycleTest {
     assertEquals(AsyncTaskRetryPolicy.DEPENDENCY_UNAVAILABLE, task.getErrorCode());
     assertEquals("Storage did not answer", task.getErrorMessage());
     assertEquals(
-        Map.of("attempt", 3, "failed_code", "STORAGE_UNAVAILABLE", "attempts", 3),
+        Map.of("attempt", 3, FAILED_CODE, "STORAGE_UNAVAILABLE", "attempts", 3),
         task.getErrorDetail());
   }
 
@@ -268,11 +277,11 @@ class AsyncTaskLifecycleTest {
     AsyncTask task = task();
     task.markProcessing("worker", now().plusMinutes(1));
 
-    task.deferCompletion(Map.of("work_units_expected", 2L));
+    task.deferCompletion(Map.of(WORK_UNITS_EXPECTED, 2L));
 
     assertEquals(AsyncTaskStatus.PROCESSING, task.getStatus());
-    assertEquals("AWAITING_DOWNSTREAM_PROCESSING", task.getProgressPayload().get("phase"));
-    assertEquals(0L, task.getProgressPayload().get("work_units_completed"));
+    assertEquals("AWAITING_DOWNSTREAM_PROCESSING", task.getProgressPayload().get(PHASE));
+    assertEquals(0L, task.getProgressPayload().get(WORK_UNITS_COMPLETED));
     assertEquals(AsyncTask.DOWNSTREAM_COMPLETION_OWNER, task.getProcessingOwner());
     assertNull(task.getProcessingLeaseExpiresAt());
     assertFalse(task.processingLeaseExpired(now().plusYears(100)));
@@ -285,11 +294,11 @@ class AsyncTaskLifecycleTest {
 
     task.deferCompletion(
         Map.of(
-            "work_units_expected", 2L,
-            "work_units_completed", 2L));
+            WORK_UNITS_EXPECTED, 2L,
+            WORK_UNITS_COMPLETED, 2L));
 
     assertEquals(AsyncTaskStatus.COMPLETED, task.getStatus());
-    assertEquals("COMPLETED", task.getResultPayload().get("phase"));
+    assertEquals("COMPLETED", task.getResultPayload().get(PHASE));
     assertNull(task.getProcessingOwner());
     assertNotNull(task.getCompletedAt());
   }
@@ -461,13 +470,13 @@ class AsyncTaskLifecycleTest {
     task.markProcessing();
     task.deferCompletion(null);
     assertTrue(task.isProcessing());
-    assertEquals(0L, task.getProgressPayload().get("work_units_completed"));
-    task.markProgress(Map.of("work_units_expected", "unknown", "work_units_completed", "unknown"));
+    assertEquals(0L, task.getProgressPayload().get(WORK_UNITS_COMPLETED));
+    task.markProgress(Map.of(WORK_UNITS_EXPECTED, "unknown", WORK_UNITS_COMPLETED, "unknown"));
     task.deferCompletion(null);
     assertTrue(task.isProcessing());
     assertNull(task.getCompletedAt());
     assertEquals(AsyncTask.DOWNSTREAM_COMPLETION_OWNER, task.getProcessingOwner());
-    assertEquals("AWAITING_DOWNSTREAM_PROCESSING", task.getProgressPayload().get("phase"));
+    assertEquals("AWAITING_DOWNSTREAM_PROCESSING", task.getProgressPayload().get(PHASE));
   }
 
   @Test

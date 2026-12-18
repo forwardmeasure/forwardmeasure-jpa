@@ -18,6 +18,8 @@ package com.forwardmeasure.jpa.asynctask.entity;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
+import com.forwardmeasure.jpa.asynctask.model.TaskRetryExhaustion;
+import com.forwardmeasure.platform.api.ContractJson;
 import com.forwardmeasure.platform.typeddata.PassThrough;
 import java.io.Serializable;
 import java.util.LinkedHashMap;
@@ -33,9 +35,6 @@ record TaskFailureDetail(
                 + " store's code and attempt count")
         Map<String, Object> members)
     implements Serializable {
-  private static final String FAILED_CODE = "failed_code";
-  private static final String ATTEMPTS = "attempts";
-
   @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
   TaskFailureDetail {}
 
@@ -46,12 +45,24 @@ record TaskFailureDetail(
   static TaskFailureDetail exhausted(String failedCode, int attempts, Map<String, Object> detail) {
     Map<String, Object> members = new LinkedHashMap<>();
     if (detail != null) members.putAll(detail);
-    members.put(FAILED_CODE, failedCode);
-    members.put(ATTEMPTS, attempts);
+    members.putAll(
+        ContractJson.members(new TaskRetryExhaustion().failedCode(failedCode).attempts(attempts)));
     return new TaskFailureDetail(members);
   }
 
   int attemptsOr(int fallback) {
-    return members.get(ATTEMPTS) instanceof Number number ? number.intValue() : fallback;
+    Integer attempts;
+    try {
+      attempts = ContractJson.fromMembers(members, TaskRetryExhaustion.class).getAttempts();
+    } catch (IllegalArgumentException notTheStores) {
+      // The handler's own members may use the receipt's names for something else.
+      System.getLogger(TaskFailureDetail.class.getName())
+          .log(
+              System.Logger.Level.DEBUG,
+              "A failure detail holds no retry receipt the store can read",
+              notTheStores);
+      attempts = null;
+    }
+    return attempts == null ? fallback : attempts;
   }
 }

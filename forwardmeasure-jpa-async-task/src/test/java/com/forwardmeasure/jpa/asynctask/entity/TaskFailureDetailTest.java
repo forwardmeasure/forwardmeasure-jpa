@@ -20,11 +20,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.forwardmeasure.jpa.asynctask.model.TaskRetryExhaustion;
+import com.forwardmeasure.platform.api.ContractJson;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class TaskFailureDetailTest {
+  private static final String FAILED_CODE = ContractJson.name(TaskRetryExhaustion::getFailedCode);
+
   private final ObjectMapper json = new ObjectMapper();
 
   @Test
@@ -52,7 +56,7 @@ class TaskFailureDetailTest {
             Map.of("attempts", "handler attempt", "nested", Map.of("step", 2)));
     var exhausted = TaskFailureDetail.exhausted("unavailable", 3, incoming);
     assertEquals(
-        Map.of("failed_code", "unavailable", "attempts", 3, "nested", Map.of("step", 2)),
+        Map.of(FAILED_CODE, "unavailable", "attempts", 3, "nested", Map.of("step", 2)),
         exhausted.members());
     assertEquals("handler attempt", incoming.get("attempts"));
     var task = AsyncTask.builder().errorDetail(incoming).attemptCount(5).build();

@@ -29,6 +29,7 @@
     <name>ForwardMeasure JPA Async Task</name>
 
     <dependencies>
+    <dependency><groupId>com.forwardmeasure.platform</groupId><artifactId>forwardmeasure-platform-api-contracts</artifactId></dependency>
     <dependency>
       <groupId>com.forwardmeasure.platform</groupId>
       <artifactId>forwardmeasure-platform-typed-data</artifactId>
@@ -105,4 +106,63 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>unpack-async-task-templates</id>
+            <phase>initialize</phase>
+            <goals><goal>unpack</goal></goals>
+            <configuration>
+              <artifactItems>
+                  <artifactItem>
+                    <groupId>com.forwardmeasure.platform</groupId><artifactId>forwardmeasure-platform-api-contracts</artifactId>
+                    <includes>META-INF/openapi-generator/**</includes>
+                  </artifactItem>
+              </artifactItems>
+              <outputDirectory>${project.build.directory}/openapi-generator-templates</outputDirectory>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <!-- What the task store writes itself, and the status it reports of a task. -->
+        <groupId>org.openapitools</groupId>
+        <artifactId>openapi-generator-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>generate-async-task-models</id>
+            <phase>generate-sources</phase>
+            <goals><goal>generate</goal></goals>
+            <configuration>
+              <inputSpec>${project.basedir}/src/main/resources/META-INF/openapi/async-task.openapi.yaml</inputSpec>
+              <generatorName>jaxrs-spec</generatorName>
+              <templateDirectory>${project.build.directory}/openapi-generator-templates/META-INF/openapi-generator/jaxrs-spec</templateDirectory>
+              <modelPackage>com.forwardmeasure.jpa.asynctask.model</modelPackage>
+              <generateApis>false</generateApis>
+              <generateModels>true</generateModels>
+              <generateSupportingFiles>false</generateSupportingFiles>
+              <generateApiTests>false</generateApiTests>
+              <generateModelTests>false</generateModelTests>
+              <generateApiDocumentation>false</generateApiDocumentation>
+              <generateModelDocumentation>false</generateModelDocumentation>
+              <configOptions>
+                <hideGenerationTimestamp>true</hideGenerationTimestamp>
+                <dateLibrary>java8</dateLibrary>
+                <useJakartaEe>true</useJakartaEe>
+                <useSwaggerAnnotations>false</useSwaggerAnnotations>
+                <disallowAdditionalPropertiesIfNotPresent>true</disallowAdditionalPropertiesIfNotPresent>
+                <openApiNullable>false</openApiNullable>
+                <sourceFolder>src/main/java</sourceFolder>
+                <useBeanValidation>true</useBeanValidation>
+              </configOptions>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
 </project>

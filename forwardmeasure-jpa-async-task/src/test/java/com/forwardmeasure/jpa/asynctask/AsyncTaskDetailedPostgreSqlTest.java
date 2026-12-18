@@ -27,9 +27,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.forwardmeasure.jpa.asynctask.entity.AsyncTask;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskStatus;
+import com.forwardmeasure.jpa.asynctask.model.TaskWorkProgress;
 import com.forwardmeasure.jpa.asynctask.service.TaskStatusHandler;
 import com.forwardmeasure.jpa.asynctask.support.AsyncTaskJpaFixture;
 import com.forwardmeasure.jpa.asynctask.support.TestAsyncTaskType;
+import com.forwardmeasure.platform.api.ContractJson;
 import com.forwardmeasure.testcontainers.junit.postgresql.WithPostgreSqlContainer;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlTestContainer;
 import jakarta.persistence.PersistenceException;
@@ -49,6 +51,9 @@ import org.junit.jupiter.api.Test;
 
 @WithPostgreSqlContainer(databaseName = "jpa_async_task_detailed_contract")
 class AsyncTaskDetailedPostgreSqlTest {
+  private static final String WORK_UNITS_EXPECTED =
+      ContractJson.name(TaskWorkProgress::getWorkUnitsExpected);
+  private static final String PHASE = ContractJson.name(TaskWorkProgress::getPhase);
 
   @Test
   void createsTaskWithTypeDefaultsAndNormalizedIdempotency(PostgreSqlTestContainer database) {
@@ -550,21 +555,19 @@ class AsyncTaskDetailedPostgreSqlTest {
                             UUID.randomUUID(),
                             fixture.actor(context.actors()));
                 context.service().markProcessing(task.getUuid());
-                context
-                    .service()
-                    .deferCompletion(task.getUuid(), Map.of("work_units_expected", 3L));
+                context.service().deferCompletion(task.getUuid(), Map.of(WORK_UNITS_EXPECTED, 3L));
                 return task.getUuid();
               });
 
       fixture.transaction(
           context -> {
             AsyncTask task = context.service().findByUuid(taskId).orElseThrow();
-            assertEquals("AWAITING_DOWNSTREAM_PROCESSING", task.getProgressPayload().get("phase"));
+            assertEquals("AWAITING_DOWNSTREAM_PROCESSING", task.getProgressPayload().get(PHASE));
             TaskStatusHandler handler =
                 new TaskStatusHandler(context.service(), new ObjectMapper());
-            Map<String, Object> status = handler.buildStatusMap(task, "api/v1/");
-            assertEquals("processing", status.get("status"));
-            assertEquals("/api/v1/tasks/" + taskId + "/status", status.get("location"));
+            var status = handler.statusReport(task, "api/v1/");
+            assertEquals("processing", status.getStatus());
+            assertEquals("/api/v1/tasks/" + taskId + "/status", status.getLocation());
             assertTrue(handler.isPending(task));
             return null;
           });

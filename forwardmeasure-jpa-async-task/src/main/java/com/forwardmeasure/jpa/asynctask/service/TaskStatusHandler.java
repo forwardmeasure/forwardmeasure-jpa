@@ -19,9 +19,10 @@ package com.forwardmeasure.jpa.asynctask.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.forwardmeasure.jpa.asynctask.entity.AsyncTask;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskStatus;
+import com.forwardmeasure.jpa.asynctask.model.TaskErrorReport;
+import com.forwardmeasure.jpa.asynctask.model.TaskStatusReport;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -62,24 +63,23 @@ public class TaskStatusHandler {
     return task.getStatus() == AsyncTaskStatus.CANCELLED;
   }
 
-  public Map<String, Object> buildStatusMap(AsyncTask task, String baseApiPath) {
-    Map<String, Object> status = new LinkedHashMap<>();
-    status.put("task_id", task.getUuid().toString());
-    status.put("status", task.getStatus().apiValue());
-    status.put("task_type", task.getTaskType().value());
-    status.put("resource_type", valueOrEmpty(task.getResourceType()));
-    status.put(
-        "resource_id", task.getTaskResourceId() == null ? "" : task.getTaskResourceId().toString());
-    status.put("location", location(task, baseApiPath));
-    status.put("created_at", task.getCreatedAt().toString());
-    status.put("updated_at", string(task.getUpdatedAt()));
-    status.put("started_at", string(task.getStartedAt()));
-    status.put("completed_at", string(task.getCompletedAt()));
-    status.put("attempt_count", task.getAttemptCount());
-    status.put("next_retry_at", string(task.getNextRetryAt()));
-    status.put("error", error(task));
-    status.put("progress", task.getProgressPayload());
-    return status;
+  /** A task's status, to serve with every member, the unset ones as null. */
+  public TaskStatusReport statusReport(AsyncTask task, String baseApiPath) {
+    return new TaskStatusReport()
+        .taskId(task.getUuid().toString())
+        .status(task.getStatus().apiValue())
+        .taskType(task.getTaskType().value())
+        .resourceType(valueOrEmpty(task.getResourceType()))
+        .resourceId(task.getTaskResourceId() == null ? "" : task.getTaskResourceId().toString())
+        .location(location(task, baseApiPath))
+        .createdAt(task.getCreatedAt().toString())
+        .updatedAt(string(task.getUpdatedAt()))
+        .startedAt(string(task.getStartedAt()))
+        .completedAt(string(task.getCompletedAt()))
+        .attemptCount(task.getAttemptCount())
+        .nextRetryAt(string(task.getNextRetryAt()))
+        .error(error(task))
+        .progress(task.getProgressPayload());
   }
 
   public <T> Optional<T> deserializeResult(AsyncTask task, Class<T> targetType) {
@@ -112,17 +112,16 @@ public class TaskStatusHandler {
     return path + "/tasks/" + task.getUuid() + "/status";
   }
 
-  private static Map<String, Object> error(AsyncTask task) {
+  private static TaskErrorReport error(AsyncTask task) {
     if (task.getErrorCode() == null
         && task.getErrorMessage() == null
         && task.getErrorDetail() == null) {
       return null;
     }
-    Map<String, Object> error = new LinkedHashMap<>();
-    error.put("error_code", task.getErrorCode());
-    error.put("error_message", task.getErrorMessage());
-    error.put("error_detail", task.getErrorDetail());
-    return error;
+    return new TaskErrorReport()
+        .errorCode(task.getErrorCode())
+        .errorMessage(task.getErrorMessage())
+        .errorDetail(task.getErrorDetail());
   }
 
   private static String string(Object value) {
