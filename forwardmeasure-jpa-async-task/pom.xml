@@ -140,6 +140,10 @@
             <configuration>
               <inputSpec>${project.basedir}/src/main/resources/META-INF/openapi/async-task.openapi.yaml</inputSpec>
               <generatorName>jaxrs-spec</generatorName>
+              <typeMappings>
+                <typeMapping>AnyType=com.fasterxml.jackson.databind.JsonNode</typeMapping>
+                <typeMapping>object=com.fasterxml.jackson.databind.JsonNode</typeMapping>
+              </typeMappings>
               <templateDirectory>${project.build.directory}/openapi-generator-templates/META-INF/openapi-generator/jaxrs-spec</templateDirectory>
               <modelPackage>com.forwardmeasure.jpa.asynctask.model</modelPackage>
               <generateApis>false</generateApis>

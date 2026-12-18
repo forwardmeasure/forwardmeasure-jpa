@@ -54,7 +54,9 @@ class TaskStatusHandlerTest {
         new TaskErrorReport()
             .errorCode("PROCESSOR_FAILED")
             .errorMessage("Processor failed")
-            .errorDetail(Map.of("step", "extract")),
+            .errorDetail(
+                new com.fasterxml.jackson.databind.ObjectMapper()
+                    .valueToTree(Map.of("step", "extract"))),
         projection.getError());
     assertFalse(
         ContractJson.names(TaskStatusReport.class).contains("max_attempts"),
@@ -143,7 +145,10 @@ class TaskStatusHandlerTest {
     task.setErrorMessage(null);
     task.setErrorDetail(Map.of("reason", "detail-only failure"));
     error = handler.statusReport(task, "/api").getError();
-    assertEquals(Map.of("reason", "detail-only failure"), error.getErrorDetail());
+    assertEquals(
+        com.forwardmeasure.platform.api.ContractJson.object(
+            Map.of("reason", "detail-only failure")),
+        error.getErrorDetail());
     assertNull(error.getErrorMessage());
   }
 }

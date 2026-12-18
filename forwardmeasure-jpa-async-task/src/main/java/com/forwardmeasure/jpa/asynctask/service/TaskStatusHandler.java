@@ -79,7 +79,7 @@ public class TaskStatusHandler {
         .attemptCount(task.getAttemptCount())
         .nextRetryAt(string(task.getNextRetryAt()))
         .error(error(task))
-        .progress(task.getProgressPayload());
+        .progress(objectMapper.valueToTree(task.getProgressPayload()));
   }
 
   public <T> Optional<T> deserializeResult(AsyncTask task, Class<T> targetType) {
@@ -112,7 +112,7 @@ public class TaskStatusHandler {
     return path + "/tasks/" + task.getUuid() + "/status";
   }
 
-  private static TaskErrorReport error(AsyncTask task) {
+  private TaskErrorReport error(AsyncTask task) {
     if (task.getErrorCode() == null
         && task.getErrorMessage() == null
         && task.getErrorDetail() == null) {
@@ -121,7 +121,7 @@ public class TaskStatusHandler {
     return new TaskErrorReport()
         .errorCode(task.getErrorCode())
         .errorMessage(task.getErrorMessage())
-        .errorDetail(task.getErrorDetail());
+        .errorDetail(objectMapper.valueToTree(task.getErrorDetail()));
   }
 
   private static String string(Object value) {
