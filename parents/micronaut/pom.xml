@@ -30,7 +30,7 @@
     <packaging>pom</packaging>
     <name>ForwardMeasure JPA :: Micronaut parent</name>
     <!--
-    Parent for Micronaut modules: every third-party version comes from forwardmeasure-platform-micronaut-bom, which imports the Micronaut BOM first, so Micronaut decides the versions of everything it manages.
+    Parent for Micronaut modules: every third-party version comes from forwardmeasure-java-micronaut-bom, which imports the Micronaut BOM first, so Micronaut decides the versions of everything it manages.
     A module declares which framework it belongs to only by choosing this parent; it never sets a
     version itself.
     -->
@@ -38,9 +38,9 @@
     <dependencyManagement>
         <dependencies>
             <dependency>
-                <groupId>com.forwardmeasure.platform</groupId>
-                <artifactId>forwardmeasure-platform-micronaut-bom</artifactId>
-                <version>${forwardmeasure.platform.version}</version>
+                <groupId>com.forwardmeasure.build</groupId>
+                <artifactId>forwardmeasure-java-micronaut-bom</artifactId>
+                <version>1.1.0</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
