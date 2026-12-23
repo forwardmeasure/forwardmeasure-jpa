@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.forwardmeasure.jpa.asynctask.model.TaskRetryExhaustion;
 import com.forwardmeasure.platform.api.ContractJson;
+import com.forwardmeasure.platform.api.JsonTrees;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -29,7 +30,7 @@ import org.junit.jupiter.api.Test;
 class TaskFailureDetailTest {
   private static final String FAILED_CODE = ContractJson.name(TaskRetryExhaustion::getFailedCode);
 
-  private final ObjectMapper json = new ObjectMapper();
+  private final ObjectMapper json = JsonTrees.mapper();
 
   @Test
   void loadedHandlerDetailsRoundTripWithOriginalMemberNamesAndTypes() throws Exception {

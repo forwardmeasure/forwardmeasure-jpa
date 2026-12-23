@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.forwardmeasure.jpa.asynctask.model.TaskWorkProgress;
 import com.forwardmeasure.platform.api.ContractJson;
+import com.forwardmeasure.platform.api.JsonTrees;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -33,7 +34,7 @@ class TaskProgressTest {
       ContractJson.name(TaskWorkProgress::getWorkUnitsCompleted);
   private static final String PHASE = ContractJson.name(TaskWorkProgress::getPhase);
 
-  private final ObjectMapper json = new ObjectMapper();
+  private final ObjectMapper json = JsonTrees.mapper();
 
   @Test
   void progressKeepsTheHandlersWireMembersWhileReadingOnlyNumericWorkCounts() throws Exception {

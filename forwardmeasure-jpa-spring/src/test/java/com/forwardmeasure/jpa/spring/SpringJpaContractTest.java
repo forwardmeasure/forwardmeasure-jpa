@@ -43,6 +43,7 @@ import com.forwardmeasure.jpa.locking.service.SystemLockService;
 import com.forwardmeasure.jpa.tenancy.FunctionalSchema;
 import com.forwardmeasure.jpa.tenancy.TenantDatabase;
 import com.forwardmeasure.jpa.tenancy.TenantScope;
+import com.forwardmeasure.platform.api.JsonTrees;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlContainerConfiguration;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlTestContainer;
 import java.util.List;
@@ -221,7 +222,7 @@ class SpringJpaContractTest {
 
     @Bean
     ObjectMapper objectMapper() {
-      return new ObjectMapper();
+      return JsonTrees.mapper();
     }
   }
 }

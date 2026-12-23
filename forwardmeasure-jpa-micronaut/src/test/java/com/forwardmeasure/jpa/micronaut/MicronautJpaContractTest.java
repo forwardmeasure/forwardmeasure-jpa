@@ -37,6 +37,7 @@ import com.forwardmeasure.jpa.locking.service.SystemLockService;
 import com.forwardmeasure.jpa.tenancy.FunctionalSchema;
 import com.forwardmeasure.jpa.tenancy.TenantDatabase;
 import com.forwardmeasure.jpa.tenancy.TenantScope;
+import com.forwardmeasure.platform.api.JsonTrees;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlContainerConfiguration;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlTestContainer;
 import io.micronaut.context.annotation.Factory;
@@ -274,7 +275,7 @@ class MicronautJpaContractTest implements TestPropertyProvider {
 
     @Singleton
     ObjectMapper objectMapper() {
-      return new ObjectMapper();
+      return JsonTrees.mapper();
     }
 
     @Singleton

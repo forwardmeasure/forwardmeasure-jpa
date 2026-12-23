@@ -21,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.forwardmeasure.jpa.asynctask.converter.AsyncTaskTypeConverter;
 import com.forwardmeasure.jpa.asynctask.entity.AsyncTask;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskStatus;
@@ -35,6 +34,7 @@ import com.forwardmeasure.jpa.identity.repository.ActorRepository;
 import com.forwardmeasure.jpa.liquibase.TenantIdentityMigrator;
 import com.forwardmeasure.jpa.liquibase.TenantSchemaMigrator;
 import com.forwardmeasure.jpa.tenancy.TenantSchema;
+import com.forwardmeasure.platform.api.JsonTrees;
 import com.forwardmeasure.platform.identifiers.TenantId;
 import com.forwardmeasure.testcontainers.junit.postgresql.WithPostgreSqlContainer;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlTestContainer;
@@ -112,7 +112,7 @@ class AsyncTaskPostgreSqlIntegrationTest {
                     .listByResourceId(resourceId, AsyncTaskStatus.COMPLETED, 0, 10)
                     .size());
 
-            TaskStatusHandler status = new TaskStatusHandler(context.tasks(), new ObjectMapper());
+            TaskStatusHandler status = new TaskStatusHandler(context.tasks(), JsonTrees.mapper());
             var projection = status.statusReport(completed, "/api/v1");
             assertEquals("completed", projection.getStatus());
             assertEquals("/api/v1/tasks/" + taskId + "/status", projection.getLocation());

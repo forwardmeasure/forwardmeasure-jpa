@@ -24,7 +24,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.forwardmeasure.jpa.asynctask.entity.AsyncTask;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskStatus;
 import com.forwardmeasure.jpa.asynctask.model.TaskWorkProgress;
@@ -32,6 +31,7 @@ import com.forwardmeasure.jpa.asynctask.service.TaskStatusHandler;
 import com.forwardmeasure.jpa.asynctask.support.AsyncTaskJpaFixture;
 import com.forwardmeasure.jpa.asynctask.support.TestAsyncTaskType;
 import com.forwardmeasure.platform.api.ContractJson;
+import com.forwardmeasure.platform.api.JsonTrees;
 import com.forwardmeasure.testcontainers.junit.postgresql.WithPostgreSqlContainer;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlTestContainer;
 import jakarta.persistence.PersistenceException;
@@ -564,7 +564,7 @@ class AsyncTaskDetailedPostgreSqlTest {
             AsyncTask task = context.service().findByUuid(taskId).orElseThrow();
             assertEquals("AWAITING_DOWNSTREAM_PROCESSING", task.getProgressPayload().get(PHASE));
             TaskStatusHandler handler =
-                new TaskStatusHandler(context.service(), new ObjectMapper());
+                new TaskStatusHandler(context.service(), JsonTrees.mapper());
             var status = handler.statusReport(task, "api/v1/");
             assertEquals("processing", status.getStatus());
             assertEquals("/api/v1/tasks/" + taskId + "/status", status.getLocation());
@@ -589,7 +589,7 @@ class AsyncTaskDetailedPostgreSqlTest {
             context.service().markProcessing(task.getUuid());
             context.service().markCompleted(task.getUuid(), Map.of("count", 7));
             TaskStatusHandler handler =
-                new TaskStatusHandler(context.service(), new ObjectMapper());
+                new TaskStatusHandler(context.service(), JsonTrees.mapper());
             assertEquals(
                 new Result(7), handler.deserializeResult(task, Result.class).orElseThrow());
             assertThrows(
