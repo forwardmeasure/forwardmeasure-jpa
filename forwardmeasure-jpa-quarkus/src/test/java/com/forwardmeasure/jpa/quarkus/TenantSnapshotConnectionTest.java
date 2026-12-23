@@ -64,7 +64,7 @@ class TenantSnapshotConnectionTest {
   private static final String SET_SNAPSHOT =
       "execute(SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY)";
   private static final String SELECT_SCHEMA =
-      "setSchema(" + FunctionalSchema.OPENWORKFLOW.schemaName() + ")";
+      "setSchema(" + FunctionalSchema.of("openworkflow").schemaName() + ")";
 
   private static RecordingDriver driver;
   private static TransactionManager transactions;
@@ -114,7 +114,7 @@ class TenantSnapshotConnectionTest {
         TransactionIsolationScope.open(Connection.TRANSACTION_REPEATABLE_READ, true)) {
       transactions.begin();
       Connection tenant =
-          TenantConnections.open("tenant-1", FunctionalSchema.OPENWORKFLOW, () -> pool);
+          TenantConnections.open("tenant-1", FunctionalSchema.of("openworkflow"), () -> pool);
       RecordedConnection physical = driver.only();
       List<String> calls = physical.calls;
       int enlisted = calls.lastIndexOf("setAutoCommit(false)");
@@ -146,7 +146,9 @@ class TenantSnapshotConnectionTest {
       SQLException failure =
           assertThrows(
               SQLException.class,
-              () -> TenantConnections.open("tenant-1", FunctionalSchema.OPENWORKFLOW, () -> pool));
+              () ->
+                  TenantConnections.open(
+                      "tenant-1", FunctionalSchema.of("openworkflow"), () -> pool));
       assertEquals(
           "Could not start the transaction as ISOLATION LEVEL REPEATABLE READ, READ ONLY for"
               + " tenant tenant-1 in the openworkflow schema: refused",
@@ -166,8 +168,8 @@ class TenantSnapshotConnectionTest {
     try (var ignored =
         TransactionIsolationScope.open(Connection.TRANSACTION_REPEATABLE_READ, true)) {
       transactions.begin();
-      TenantConnections.open("tenant-1", FunctionalSchema.OPENWORKFLOW, () -> pool).close();
-      TenantConnections.open("tenant-1", FunctionalSchema.OPENWORKFLOW, () -> pool).close();
+      TenantConnections.open("tenant-1", FunctionalSchema.of("openworkflow"), () -> pool).close();
+      TenantConnections.open("tenant-1", FunctionalSchema.of("openworkflow"), () -> pool).close();
       transactions.commit();
       RecordedConnection physical = driver.only();
       assertEquals(
@@ -181,7 +183,7 @@ class TenantSnapshotConnectionTest {
   void aWritableSerializableScopeIsRequestedInPostgreSqlsWords() throws Exception {
     try (var ignored = TransactionIsolationScope.open(Connection.TRANSACTION_SERIALIZABLE, false)) {
       transactions.begin();
-      TenantConnections.open("tenant-1", FunctionalSchema.OPENWORKFLOW, () -> pool).close();
+      TenantConnections.open("tenant-1", FunctionalSchema.of("openworkflow"), () -> pool).close();
       transactions.commit();
     }
     assertTrue(
@@ -195,7 +197,7 @@ class TenantSnapshotConnectionTest {
   @Test
   void withoutAScopeOnlyTheSchemaIsSelected() throws Exception {
     transactions.begin();
-    TenantConnections.open("tenant-1", FunctionalSchema.OPENWORKFLOW, () -> pool).close();
+    TenantConnections.open("tenant-1", FunctionalSchema.of("openworkflow"), () -> pool).close();
     transactions.commit();
     List<String> calls = driver.only().calls;
     assertTrue(calls.contains(SELECT_SCHEMA), calls::toString);
@@ -207,7 +209,7 @@ class TenantSnapshotConnectionTest {
     Connection tenant;
     try (var ignored =
         TransactionIsolationScope.open(Connection.TRANSACTION_REPEATABLE_READ, true)) {
-      tenant = TenantConnections.open("tenant-1", FunctionalSchema.OPENWORKFLOW, () -> pool);
+      tenant = TenantConnections.open("tenant-1", FunctionalSchema.of("openworkflow"), () -> pool);
     }
     RecordedConnection physical = driver.only();
     assertTrue(

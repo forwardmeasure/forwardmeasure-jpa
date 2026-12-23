@@ -55,7 +55,6 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.Duration;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -117,7 +116,7 @@ public class ForwardMeasureJpaFactory {
   @Secondary
   FunctionalSchema functionalSchema(
       @Value("${forwardmeasure.jpa.functional-schema}") String functionalSchema) {
-    return FunctionalSchema.valueOf(functionalSchema.toUpperCase(Locale.ROOT));
+    return FunctionalSchema.of(functionalSchema);
   }
 
   @Singleton

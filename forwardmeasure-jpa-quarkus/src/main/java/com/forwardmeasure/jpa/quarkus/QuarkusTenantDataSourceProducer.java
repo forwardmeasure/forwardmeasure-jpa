@@ -37,7 +37,6 @@ import jakarta.transaction.TransactionManager;
 import jakarta.transaction.TransactionSynchronizationRegistry;
 import java.sql.SQLException;
 import java.time.Duration;
-import java.util.Locale;
 import java.util.Optional;
 import javax.sql.DataSource;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -50,7 +49,7 @@ public class QuarkusTenantDataSourceProducer {
   @DefaultBean
   FunctionalSchema functionalSchema(
       @ConfigProperty(name = "forwardmeasure.jpa.functional-schema") String functionalSchema) {
-    return FunctionalSchema.valueOf(functionalSchema.toUpperCase(Locale.ROOT));
+    return FunctionalSchema.of(functionalSchema);
   }
 
   @Produces

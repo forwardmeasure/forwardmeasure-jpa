@@ -71,7 +71,7 @@ class SpringJpaContractTest {
       com.forwardmeasure.platform.identifiers.Did.parse("did:fwmtest:tenant:contracttest");
   static final com.forwardmeasure.platform.identifiers.TenantId TENANT_ID =
       com.forwardmeasure.platform.identifiers.TenantId.forDid(TENANT_DID);
-  private static final FunctionalSchema SCHEMA = FunctionalSchema.OPENWORKFLOW;
+  private static final FunctionalSchema SCHEMA = FunctionalSchema.of("openworkflow");
 
   private static final PostgreSqlTestContainer DATABASE =
       new PostgreSqlTestContainer(
@@ -111,7 +111,7 @@ class SpringJpaContractTest {
     properties.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
     properties.add("spring.jpa.hibernate.ddl-auto", () -> "none");
     properties.add("spring.jpa.open-in-view", () -> "false");
-    properties.add("forwardmeasure.jpa.functional-schema", SCHEMA::name);
+    properties.add("forwardmeasure.jpa.functional-schema", SCHEMA::schemaName);
     properties.add("forwardmeasure.jpa.tenant-database.host", DATABASE::host);
     properties.add(
         "forwardmeasure.jpa.tenant-database.port", () -> String.valueOf(DATABASE.mappedPort()));

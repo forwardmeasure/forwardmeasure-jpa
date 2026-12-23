@@ -17,26 +17,34 @@
 package com.forwardmeasure.jpa.tenancy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
 class FunctionalSchemaTest {
 
   @Test
-  void schemaNamesMatchProductConvention() {
-    assertEquals("openworkflow", FunctionalSchema.OPENWORKFLOW.schemaName());
-    assertEquals("entity_intelligence", FunctionalSchema.ENTITY_INTELLIGENCE.schemaName());
-    assertEquals("decision_intelligence", FunctionalSchema.DECISION_INTELLIGENCE.schemaName());
-    assertEquals("agent_os", FunctionalSchema.AGENT_OS.schemaName());
-    assertEquals("rag", FunctionalSchema.RAG.schemaName());
-    assertEquals("agent_ensemble", FunctionalSchema.AGENT_ENSEMBLE.schemaName());
-    assertEquals("data_streaming", FunctionalSchema.DATA_STREAMING.schemaName());
+  void normalizesToLowercaseAndReturnsSchemaNameFromToString() {
+    FunctionalSchema schema = FunctionalSchema.of("OPENWORKFLOW");
+    assertEquals("openworkflow", schema.schemaName());
+    assertEquals("openworkflow", schema.toString());
+    assertEquals(FunctionalSchema.of("openworkflow"), schema);
+    assertEquals("fdp", FunctionalSchema.of("fdp").schemaName());
+    assertEquals("entity_intelligence", FunctionalSchema.of("ENTITY_INTELLIGENCE").schemaName());
+    assertEquals("a" + "1".repeat(62), FunctionalSchema.of("a" + "1".repeat(62)).schemaName());
   }
 
   @Test
-  void toStringMatchesSchemaName() {
-    for (FunctionalSchema schema : FunctionalSchema.values()) {
-      assertEquals(schema.schemaName(), schema.toString());
-    }
+  void rejectsNullBlankInvalidAndIdentitySchema() {
+    assertThrows(NullPointerException.class, () -> FunctionalSchema.of(null));
+    assertThrows(IllegalArgumentException.class, () -> FunctionalSchema.of(""));
+    assertThrows(IllegalArgumentException.class, () -> FunctionalSchema.of(" "));
+    assertThrows(IllegalArgumentException.class, () -> FunctionalSchema.of("1invalid"));
+    assertThrows(IllegalArgumentException.class, () -> FunctionalSchema.of("_invalid"));
+    assertThrows(IllegalArgumentException.class, () -> FunctionalSchema.of("has-hyphen"));
+    assertThrows(IllegalArgumentException.class, () -> FunctionalSchema.of("has.dot"));
+    assertThrows(IllegalArgumentException.class, () -> FunctionalSchema.of("a".repeat(64)));
+    assertThrows(IllegalArgumentException.class, () -> FunctionalSchema.of(IdentitySchema.NAME));
+    assertThrows(IllegalArgumentException.class, () -> FunctionalSchema.of("IDENTITY"));
   }
 }

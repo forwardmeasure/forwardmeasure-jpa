@@ -39,7 +39,6 @@ import com.forwardmeasure.jpa.tenancy.ThreadBoundTenantScope;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.Duration;
-import java.util.Locale;
 import java.util.Optional;
 import javax.sql.DataSource;
 import org.hibernate.cfg.AvailableSettings;
@@ -114,7 +113,7 @@ public class ForwardMeasureJpaAutoConfiguration {
   @ConditionalOnMissingBean
   FunctionalSchema forwardMeasureFunctionalSchema(
       @Value("${forwardmeasure.jpa.functional-schema}") String functionalSchema) {
-    return FunctionalSchema.valueOf(functionalSchema.toUpperCase(Locale.ROOT));
+    return FunctionalSchema.of(functionalSchema);
   }
 
   @Bean(destroyMethod = "close")

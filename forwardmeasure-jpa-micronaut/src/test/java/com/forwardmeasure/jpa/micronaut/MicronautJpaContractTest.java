@@ -71,7 +71,7 @@ class MicronautJpaContractTest implements TestPropertyProvider {
       com.forwardmeasure.platform.identifiers.Did.parse("did:fwmtest:tenant:micronauttest");
   static final com.forwardmeasure.platform.identifiers.TenantId TENANT_ID =
       com.forwardmeasure.platform.identifiers.TenantId.forDid(TENANT_DID);
-  private static final FunctionalSchema SCHEMA = FunctionalSchema.OPENWORKFLOW;
+  private static final FunctionalSchema SCHEMA = FunctionalSchema.of("openworkflow");
 
   private static final PostgreSqlTestContainer DATABASE =
       new PostgreSqlTestContainer(
@@ -137,7 +137,7 @@ class MicronautJpaContractTest implements TestPropertyProvider {
         Map.entry("jpa.default.entity-scan.packages[1]", "com.forwardmeasure.jpa.locking.entity"),
         Map.entry("jpa.default.entity-scan.packages[2]", "com.forwardmeasure.jpa.asynctask.entity"),
         Map.entry("jpa.default.entity-scan.packages[3]", "com.forwardmeasure.jpa.contract.entity"),
-        Map.entry("forwardmeasure.jpa.functional-schema", SCHEMA.name()),
+        Map.entry("forwardmeasure.jpa.functional-schema", SCHEMA.schemaName()),
         Map.entry("forwardmeasure.jpa.tenant-database.host", DATABASE.host()),
         Map.entry("forwardmeasure.jpa.tenant-database.port", String.valueOf(DATABASE.mappedPort())),
         Map.entry("forwardmeasure.jpa.tenant-database.username", DATABASE.username()),

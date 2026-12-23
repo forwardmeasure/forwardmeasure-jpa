@@ -37,7 +37,7 @@ public final class QuarkusPostgreSqlResource implements QuarkusTestResourceLifec
       com.forwardmeasure.platform.identifiers.Did.parse("did:fwmtest:tenant:contracttest");
   static final com.forwardmeasure.platform.identifiers.TenantId TENANT_ID =
       com.forwardmeasure.platform.identifiers.TenantId.forDid(TENANT_DID);
-  static final FunctionalSchema SCHEMA = FunctionalSchema.OPENWORKFLOW;
+  static final FunctionalSchema SCHEMA = FunctionalSchema.of("openworkflow");
 
   private PostgreSqlTestContainer database;
 
@@ -73,7 +73,7 @@ public final class QuarkusPostgreSqlResource implements QuarkusTestResourceLifec
         "quarkus.datasource.jdbc.url", database.hostJdbcUrl(),
         "quarkus.datasource.username", database.username(),
         "quarkus.datasource.password", database.password(),
-        "forwardmeasure.jpa.functional-schema", SCHEMA.name(),
+        "forwardmeasure.jpa.functional-schema", SCHEMA.schemaName(),
         "forwardmeasure.jpa.tenant-database.host", database.host(),
         "forwardmeasure.jpa.tenant-database.port", String.valueOf(database.mappedPort()),
         "forwardmeasure.jpa.tenant-database.username", database.username(),

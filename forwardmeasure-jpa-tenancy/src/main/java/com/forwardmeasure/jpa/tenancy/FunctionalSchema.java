@@ -16,50 +16,43 @@
  */
 package com.forwardmeasure.jpa.tenancy;
 
-import com.forwardmeasure.platform.identifiers.TenantId;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
- * The schema a given product owns within one tenant's own {@link TenantDatabase} - the second,
+ * Validated schema name a product owns within one tenant's {@link TenantDatabase} - the second,
  * fixed axis of tenant routing alongside the dynamically-resolved {@link TenantDatabase} itself.
- * Unlike {@link TenantDatabase} (resolved per request from a {@link TenantId}), a product's own
- * functional schema is a compile-time constant: fowf always uses {@link #OPENWORKFLOW}, fei always
- * uses {@link #ENTITY_INTELLIGENCE}, and so on - never resolved dynamically per call.
+ * Unlike {@link TenantDatabase} (resolved per request from a tenant id), a product's own functional
+ * schema is a product-owned constant (for example {@code FunctionalSchema.of("openworkflow")}),
+ * never resolved dynamically per call.
  *
- * <p>No cross-schema foreign keys between these are expected: products integrate over REST/gRPC/
- * CloudEvents, not shared SQL joins, and cross-database foreign keys are impossible in Postgres
- * regardless - this enum only names the schemas, it does not imply they may reference each other.
+ * <p>No cross-schema foreign keys between product schemas are expected: products integrate over
+ * REST/gRPC/CloudEvents, not shared SQL joins, and cross-database foreign keys are impossible in
+ * Postgres regardless. The platform-owned {@link IdentitySchema#NAME} schema is reserved and
+ * rejected here.
  */
-public enum FunctionalSchema {
-  OPENWORKFLOW("openworkflow"),
-  ENTITY_INTELLIGENCE("entity_intelligence"),
-  DECISION_INTELLIGENCE("decision_intelligence"),
-  AGENT_OS("agent_os"),
-  RAG("rag"),
+public record FunctionalSchema(String schemaName) {
 
-  /**
-   * Shared by every agent in forwardmeasure-agent-ensemble (Indexical first; Selfsame and Custodex
-   * later), each owning its own table-name prefix within it - one schema per product, not per
-   * agent.
-   */
-  AGENT_ENSEMBLE("agent_ensemble"),
+  private static final Pattern VALID_SCHEMA = Pattern.compile("[a-z][a-z0-9_]{0,62}");
 
-  /**
-   * Reserved, not yet used by any real migrator - forwardmeasure-data-streaming has zero owned
-   * persistence today (confirmed: its only JDBC-adjacent code is a generic source/sink connector
-   * for arbitrary external customer databases, not its own schema). Kept here so the
-   * functional-schema naming convention is settled in one place before FDS ever needs it, rather
-   * than invented ad hoc later.
-   */
-  DATA_STREAMING("data_streaming");
-
-  private final String schemaName;
-
-  FunctionalSchema(String schemaName) {
-    this.schemaName = schemaName;
+  public FunctionalSchema {
+    Objects.requireNonNull(schemaName, "schemaName");
+    schemaName = schemaName.toLowerCase(Locale.ROOT);
+    if (!VALID_SCHEMA.matcher(schemaName).matches()) {
+      throw new IllegalArgumentException(
+          "Functional schema must match [a-z][a-z0-9_]{0,62}: " + schemaName);
+    }
+    if (IdentitySchema.NAME.equals(schemaName)) {
+      throw new IllegalArgumentException(
+          "Functional schema '"
+              + IdentitySchema.NAME
+              + "' is reserved for the platform identity schema");
+    }
   }
 
-  public String schemaName() {
-    return schemaName;
+  public static FunctionalSchema of(String schemaName) {
+    return new FunctionalSchema(schemaName);
   }
 
   @Override
