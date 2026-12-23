@@ -19,9 +19,9 @@ package com.forwardmeasure.jpa.quarkus;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.forwardmeasure.core.identifiers.TenantId;
 import com.forwardmeasure.jpa.tenancy.TenantScope;
 import com.forwardmeasure.jpa.tenancy.ThreadBoundTenantScope;
-import com.forwardmeasure.platform.identifiers.TenantId;
 import org.junit.jupiter.api.Test;
 
 class QuarkusTenantResolverTest {
@@ -39,7 +39,7 @@ class QuarkusTenantResolverTest {
     TenantScope scope = new ThreadBoundTenantScope();
     TenantId tenant =
         TenantId.forDid(
-            com.forwardmeasure.platform.identifiers.Did.parse("did:fwmtest:tenant:resolvertest"));
+            com.forwardmeasure.core.identifiers.Did.parse("did:fwmtest:tenant:resolvertest"));
     QuarkusTenantResolver resolver = new QuarkusTenantResolver(scope);
 
     try (TenantScope.Scope ignored = scope.open(tenant)) {

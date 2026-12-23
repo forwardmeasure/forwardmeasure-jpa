@@ -21,6 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.forwardmeasure.core.api.ContractJson;
+import com.forwardmeasure.core.api.JsonTrees;
 import com.forwardmeasure.jpa.asynctask.entity.AsyncTask;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskStatus;
 import com.forwardmeasure.jpa.asynctask.model.TaskErrorReport;
@@ -29,8 +31,6 @@ import com.forwardmeasure.jpa.asynctask.repository.AsyncTaskRepository;
 import com.forwardmeasure.jpa.asynctask.service.TaskStatusHandler;
 import com.forwardmeasure.jpa.asynctask.service.impl.AsyncTaskServiceImpl;
 import com.forwardmeasure.jpa.asynctask.support.TestAsyncTaskType;
-import com.forwardmeasure.platform.api.ContractJson;
-import com.forwardmeasure.platform.api.JsonTrees;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Map;
@@ -146,8 +146,7 @@ class TaskStatusHandlerTest {
     task.setErrorDetail(Map.of("reason", "detail-only failure"));
     error = handler.statusReport(task, "/api").getError();
     assertEquals(
-        com.forwardmeasure.platform.api.ContractJson.object(
-            Map.of("reason", "detail-only failure")),
+        com.forwardmeasure.core.api.ContractJson.object(Map.of("reason", "detail-only failure")),
         error.getErrorDetail());
     assertNull(error.getErrorMessage());
   }

@@ -20,9 +20,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.forwardmeasure.core.api.ContractJson;
+import com.forwardmeasure.core.api.JsonTrees;
 import com.forwardmeasure.jpa.asynctask.model.TaskWorkProgress;
-import com.forwardmeasure.platform.api.ContractJson;
-import com.forwardmeasure.platform.api.JsonTrees;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;

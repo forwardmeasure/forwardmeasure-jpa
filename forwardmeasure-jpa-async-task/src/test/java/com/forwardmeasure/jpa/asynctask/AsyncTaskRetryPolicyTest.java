@@ -19,9 +19,9 @@ package com.forwardmeasure.jpa.asynctask;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.forwardmeasure.core.retry.DependencyRetry;
+import com.forwardmeasure.core.retry.RetrySettingRefused;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskRetryPolicy;
-import com.forwardmeasure.platform.retry.DependencyRetry;
-import com.forwardmeasure.platform.retry.RetrySettingRefused;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;

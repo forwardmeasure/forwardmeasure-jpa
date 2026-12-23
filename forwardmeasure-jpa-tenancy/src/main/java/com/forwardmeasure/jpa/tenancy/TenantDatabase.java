@@ -16,8 +16,8 @@
  */
 package com.forwardmeasure.jpa.tenancy;
 
-import com.forwardmeasure.platform.identifiers.Did;
-import com.forwardmeasure.platform.identifiers.TenantId;
+import com.forwardmeasure.core.identifiers.Did;
+import com.forwardmeasure.core.identifiers.TenantId;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;

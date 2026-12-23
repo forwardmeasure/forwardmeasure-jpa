@@ -31,8 +31,8 @@
     <dependencies>
         <!-- DIDs and tenant ids: the platform's identifiers, not JPA concerns. -->
         <dependency>
-            <groupId>com.forwardmeasure.platform</groupId>
-            <artifactId>forwardmeasure-platform-identifiers</artifactId>
+            <groupId>com.forwardmeasure.core</groupId>
+            <artifactId>forwardmeasure-core-identifiers</artifactId>
         </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>

@@ -16,13 +16,13 @@
  */
 package com.forwardmeasure.jpa.micronaut;
 
+import com.forwardmeasure.core.identifiers.TenantId;
 import com.forwardmeasure.jpa.datasource.TenantConnections;
 import com.forwardmeasure.jpa.datasource.TenantDataSourceRegistry;
 import com.forwardmeasure.jpa.liquibase.TenantDatabaseResolver;
 import com.forwardmeasure.jpa.tenancy.FunctionalSchema;
 import com.forwardmeasure.jpa.tenancy.TenantDatabase;
 import com.forwardmeasure.jpa.tenancy.TenantScope;
-import com.forwardmeasure.platform.identifiers.TenantId;
 import io.micronaut.data.connection.jdbc.advice.DelegatingDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;

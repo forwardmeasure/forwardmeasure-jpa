@@ -19,6 +19,7 @@ package com.forwardmeasure.jpa.contract;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.forwardmeasure.core.identifiers.TenantId;
 import com.forwardmeasure.jpa.contract.entity.ContractOwnedEntity;
 import com.forwardmeasure.jpa.contract.repository.ContractOwnedEntityRepository;
 import com.forwardmeasure.jpa.identity.entity.Actor;
@@ -26,7 +27,6 @@ import com.forwardmeasure.jpa.identity.repository.ActorRepository;
 import com.forwardmeasure.jpa.liquibase.TenantIdentityMigrator;
 import com.forwardmeasure.jpa.liquibase.TenantSchemaMigrator;
 import com.forwardmeasure.jpa.tenancy.TenantSchema;
-import com.forwardmeasure.platform.identifiers.TenantId;
 import com.forwardmeasure.testcontainers.junit.postgresql.WithPostgreSqlContainer;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlTestContainer;
 import jakarta.persistence.OptimisticLockException;

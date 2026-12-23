@@ -16,8 +16,8 @@
  */
 package com.forwardmeasure.jpa.asynctask.model;
 
-import com.forwardmeasure.platform.retry.Backoff;
-import com.forwardmeasure.platform.retry.DependencyRetry;
+import com.forwardmeasure.core.retry.Backoff;
+import com.forwardmeasure.core.retry.DependencyRetry;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
@@ -35,7 +35,7 @@ import java.util.function.Function;
  * PT1H}), {@code _MULTIPLIER} ({@code 4}) and {@code _JITTER} ({@code 0}): a whole task is
  * attempted again on a scale of minutes, not the seconds of one call. A value that cannot be used
  * is refused when the service starts, naming the variable ({@link
- * com.forwardmeasure.platform.retry.RetrySettingRefused}).
+ * com.forwardmeasure.core.retry.RetrySettingRefused}).
  */
 public record AsyncTaskRetryPolicy(int attempts, Backoff backoff) {
 
@@ -61,7 +61,7 @@ public record AsyncTaskRetryPolicy(int attempts, Backoff backoff) {
   /**
    * The policy {@code environment} gives.
    *
-   * @throws com.forwardmeasure.platform.retry.RetrySettingRefused naming the variable, when a value
+   * @throws com.forwardmeasure.core.retry.RetrySettingRefused naming the variable, when a value
    *     cannot be used
    */
   public static AsyncTaskRetryPolicy fromEnvironment(Function<String, String> environment) {
@@ -79,7 +79,7 @@ public record AsyncTaskRetryPolicy(int attempts, Backoff backoff) {
   /**
    * The policy this process's environment gives, read once.
    *
-   * @throws com.forwardmeasure.platform.retry.RetrySettingRefused naming the variable, when a value
+   * @throws com.forwardmeasure.core.retry.RetrySettingRefused naming the variable, when a value
    *     cannot be used
    */
   public static AsyncTaskRetryPolicy configured() {

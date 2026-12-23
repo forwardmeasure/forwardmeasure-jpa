@@ -21,13 +21,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.forwardmeasure.core.identifiers.TenantId;
 import com.forwardmeasure.jpa.liquibase.TenantSchemaMigrator;
 import com.forwardmeasure.jpa.locking.entity.SystemLock;
 import com.forwardmeasure.jpa.locking.repository.SystemLockRepository;
 import com.forwardmeasure.jpa.locking.service.SystemLockService;
 import com.forwardmeasure.jpa.locking.service.impl.SystemLockServiceImpl;
 import com.forwardmeasure.jpa.tenancy.TenantSchema;
-import com.forwardmeasure.platform.identifiers.TenantId;
 import com.forwardmeasure.testcontainers.junit.postgresql.WithPostgreSqlContainer;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlTestContainer;
 import jakarta.persistence.EntityManager;

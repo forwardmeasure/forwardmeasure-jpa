@@ -16,14 +16,14 @@
  */
 package com.forwardmeasure.jpa.liquibase;
 
+import com.forwardmeasure.core.identifiers.Did;
+import com.forwardmeasure.core.identifiers.TenantId;
 import com.forwardmeasure.database.migration.api.DatabaseTarget;
 import com.forwardmeasure.database.migration.api.MigrationPlan;
 import com.forwardmeasure.database.migration.api.MigrationRequest;
 import com.forwardmeasure.database.migration.api.MigrationResult;
 import com.forwardmeasure.database.migration.liquibase.LiquibaseMigrationEngine;
 import com.forwardmeasure.jpa.tenancy.TenantDatabase;
-import com.forwardmeasure.platform.identifiers.Did;
-import com.forwardmeasure.platform.identifiers.TenantId;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;

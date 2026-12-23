@@ -18,9 +18,9 @@ package com.forwardmeasure.jpa.asynctask.entity;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
+import com.forwardmeasure.core.api.ContractJson;
+import com.forwardmeasure.core.typeddata.PassThrough;
 import com.forwardmeasure.jpa.asynctask.model.TaskWorkProgress;
-import com.forwardmeasure.platform.api.ContractJson;
-import com.forwardmeasure.platform.typeddata.PassThrough;
 import java.io.Serializable;
 import java.util.LinkedHashMap;
 import java.util.Map;

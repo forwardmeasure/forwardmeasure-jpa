@@ -16,7 +16,7 @@
  */
 package com.forwardmeasure.jpa.tenancy;
 
-import com.forwardmeasure.platform.identifiers.TenantId;
+import com.forwardmeasure.core.identifiers.TenantId;
 import java.util.Optional;
 import java.util.function.Supplier;
 

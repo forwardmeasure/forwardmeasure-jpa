@@ -16,6 +16,7 @@
  */
 package com.forwardmeasure.jpa.asynctask.entity;
 
+import com.forwardmeasure.core.typeddata.PassThrough;
 import com.forwardmeasure.jpa.asynctask.converter.AsyncTaskStatusConverter;
 import com.forwardmeasure.jpa.asynctask.converter.AsyncTaskTypeConverter;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskRetryPolicy;
@@ -23,7 +24,6 @@ import com.forwardmeasure.jpa.asynctask.model.AsyncTaskStatus;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskType;
 import com.forwardmeasure.jpa.core.entity.AuditedEntity;
 import com.forwardmeasure.jpa.identity.entity.Actor;
-import com.forwardmeasure.platform.typeddata.PassThrough;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;

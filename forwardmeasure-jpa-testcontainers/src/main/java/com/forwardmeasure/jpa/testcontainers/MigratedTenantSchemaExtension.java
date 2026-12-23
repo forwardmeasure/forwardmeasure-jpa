@@ -16,8 +16,8 @@
  */
 package com.forwardmeasure.jpa.testcontainers;
 
+import com.forwardmeasure.core.identifiers.TenantId;
 import com.forwardmeasure.jpa.tenancy.TenantSchema;
-import com.forwardmeasure.platform.identifiers.TenantId;
 import com.forwardmeasure.testcontainers.junit.postgresql.PostgreSqlContainerExtension;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlTestContainer;
 import java.util.UUID;

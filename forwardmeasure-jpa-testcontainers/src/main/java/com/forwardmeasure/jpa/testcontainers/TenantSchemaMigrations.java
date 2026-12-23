@@ -16,10 +16,10 @@
  */
 package com.forwardmeasure.jpa.testcontainers;
 
+import com.forwardmeasure.core.identifiers.TenantId;
 import com.forwardmeasure.jpa.liquibase.TenantIdentityMigrator;
 import com.forwardmeasure.jpa.liquibase.TenantSchemaMigrator;
 import com.forwardmeasure.jpa.tenancy.TenantSchema;
-import com.forwardmeasure.platform.identifiers.TenantId;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlTestContainer;
 
 /**

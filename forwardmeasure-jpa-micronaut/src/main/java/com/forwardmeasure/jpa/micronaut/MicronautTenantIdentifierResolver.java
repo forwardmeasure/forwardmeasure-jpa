@@ -16,8 +16,8 @@
  */
 package com.forwardmeasure.jpa.micronaut;
 
+import com.forwardmeasure.core.identifiers.TenantId;
 import com.forwardmeasure.jpa.tenancy.TenantScope;
-import com.forwardmeasure.platform.identifiers.TenantId;
 import org.hibernate.context.spi.CurrentTenantIdentifierResolver;
 
 public final class MicronautTenantIdentifierResolver

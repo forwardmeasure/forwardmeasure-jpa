@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.forwardmeasure.core.api.JsonTrees;
 import com.forwardmeasure.database.migration.api.DatabaseTarget;
 import com.forwardmeasure.database.migration.api.MigrationPlan;
 import com.forwardmeasure.database.migration.api.MigrationRequest;
@@ -43,7 +44,6 @@ import com.forwardmeasure.jpa.locking.service.SystemLockService;
 import com.forwardmeasure.jpa.tenancy.FunctionalSchema;
 import com.forwardmeasure.jpa.tenancy.TenantDatabase;
 import com.forwardmeasure.jpa.tenancy.TenantScope;
-import com.forwardmeasure.platform.api.JsonTrees;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlContainerConfiguration;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlTestContainer;
 import java.util.List;
@@ -67,10 +67,10 @@ class SpringJpaContractTest {
 
   // Routing is resolved through the real tenant registry at connection acquisition.
   private static final TenantDatabase TENANT_DATABASE = TenantDatabase.forAlias("contracttest");
-  static final com.forwardmeasure.platform.identifiers.Did TENANT_DID =
-      com.forwardmeasure.platform.identifiers.Did.parse("did:fwmtest:tenant:contracttest");
-  static final com.forwardmeasure.platform.identifiers.TenantId TENANT_ID =
-      com.forwardmeasure.platform.identifiers.TenantId.forDid(TENANT_DID);
+  static final com.forwardmeasure.core.identifiers.Did TENANT_DID =
+      com.forwardmeasure.core.identifiers.Did.parse("did:fwmtest:tenant:contracttest");
+  static final com.forwardmeasure.core.identifiers.TenantId TENANT_ID =
+      com.forwardmeasure.core.identifiers.TenantId.forDid(TENANT_DID);
   private static final FunctionalSchema SCHEMA = FunctionalSchema.of("openworkflow");
 
   private static final PostgreSqlTestContainer DATABASE =

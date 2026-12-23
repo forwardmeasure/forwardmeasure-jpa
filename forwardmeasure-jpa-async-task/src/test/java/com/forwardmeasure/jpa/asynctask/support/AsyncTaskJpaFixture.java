@@ -16,6 +16,7 @@
  */
 package com.forwardmeasure.jpa.asynctask.support;
 
+import com.forwardmeasure.core.identifiers.TenantId;
 import com.forwardmeasure.jpa.asynctask.converter.AsyncTaskTypeConverter;
 import com.forwardmeasure.jpa.asynctask.repository.AsyncTaskRepository;
 import com.forwardmeasure.jpa.asynctask.service.impl.AsyncTaskServiceImpl;
@@ -25,7 +26,6 @@ import com.forwardmeasure.jpa.identity.repository.ActorRepository;
 import com.forwardmeasure.jpa.liquibase.TenantIdentityMigrator;
 import com.forwardmeasure.jpa.liquibase.TenantSchemaMigrator;
 import com.forwardmeasure.jpa.tenancy.TenantSchema;
-import com.forwardmeasure.platform.identifiers.TenantId;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlTestContainer;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;

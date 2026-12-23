@@ -23,6 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.forwardmeasure.core.api.ContractJson;
+import com.forwardmeasure.core.retry.DependencyRetry;
 import com.forwardmeasure.jpa.asynctask.entity.AsyncTask;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskRetryPolicy;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskStatus;
@@ -30,8 +32,6 @@ import com.forwardmeasure.jpa.asynctask.model.AsyncTaskType;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskTypeDefinition;
 import com.forwardmeasure.jpa.asynctask.model.TaskRetryExhaustion;
 import com.forwardmeasure.jpa.asynctask.model.TaskWorkProgress;
-import com.forwardmeasure.platform.api.ContractJson;
-import com.forwardmeasure.platform.retry.DependencyRetry;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;

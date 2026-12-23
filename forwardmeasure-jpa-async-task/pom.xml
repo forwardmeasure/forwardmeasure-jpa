@@ -29,10 +29,10 @@
     <name>ForwardMeasure JPA Async Task</name>
 
     <dependencies>
-    <dependency><groupId>com.forwardmeasure.platform</groupId><artifactId>forwardmeasure-platform-api-contracts</artifactId></dependency>
+    <dependency><groupId>com.forwardmeasure.core</groupId><artifactId>forwardmeasure-core-api-contracts</artifactId></dependency>
     <dependency>
-      <groupId>com.forwardmeasure.platform</groupId>
-      <artifactId>forwardmeasure-platform-typed-data</artifactId>
+      <groupId>com.forwardmeasure.core</groupId>
+      <artifactId>forwardmeasure-core-typed-data</artifactId>
     </dependency>
         <dependency>
             <groupId>jakarta.inject</groupId>
@@ -40,8 +40,8 @@
         </dependency>
         <!-- The platform's dependency-retry setting: a task's attempts that fail on a dependency. -->
         <dependency>
-            <groupId>com.forwardmeasure.platform</groupId>
-            <artifactId>forwardmeasure-platform-dependency-retry</artifactId>
+            <groupId>com.forwardmeasure.core</groupId>
+            <artifactId>forwardmeasure-core-dependency-retry</artifactId>
         </dependency>
         <dependency>
             <groupId>${project.groupId}</groupId>
@@ -119,7 +119,7 @@
             <configuration>
               <artifactItems>
                   <artifactItem>
-                    <groupId>com.forwardmeasure.platform</groupId><artifactId>forwardmeasure-platform-api-contracts</artifactId>
+                    <groupId>com.forwardmeasure.core</groupId><artifactId>forwardmeasure-core-api-contracts</artifactId>
                     <includes>META-INF/openapi-generator/**</includes>
                   </artifactItem>
               </artifactItems>

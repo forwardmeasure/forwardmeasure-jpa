@@ -49,7 +49,7 @@ public class AsyncTaskServiceImpl
    * The service, with this process's retry policy ({@link AsyncTaskRetryPolicy#configured()}), read
    * when the service is made, so a value that cannot be used stops the service from starting.
    *
-   * @throws com.forwardmeasure.platform.retry.RetrySettingRefused naming the variable
+   * @throws com.forwardmeasure.core.retry.RetrySettingRefused naming the variable
    */
   @Inject
   public AsyncTaskServiceImpl(AsyncTaskRepository repository) {

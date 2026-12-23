@@ -24,14 +24,14 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.forwardmeasure.core.api.ContractJson;
+import com.forwardmeasure.core.api.JsonTrees;
 import com.forwardmeasure.jpa.asynctask.entity.AsyncTask;
 import com.forwardmeasure.jpa.asynctask.model.AsyncTaskStatus;
 import com.forwardmeasure.jpa.asynctask.model.TaskWorkProgress;
 import com.forwardmeasure.jpa.asynctask.service.TaskStatusHandler;
 import com.forwardmeasure.jpa.asynctask.support.AsyncTaskJpaFixture;
 import com.forwardmeasure.jpa.asynctask.support.TestAsyncTaskType;
-import com.forwardmeasure.platform.api.ContractJson;
-import com.forwardmeasure.platform.api.JsonTrees;
 import com.forwardmeasure.testcontainers.junit.postgresql.WithPostgreSqlContainer;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlTestContainer;
 import jakarta.persistence.PersistenceException;
@@ -426,7 +426,7 @@ class AsyncTaskDetailedPostgreSqlTest {
       PostgreSqlTestContainer database) {
     var twoAttempts =
         com.forwardmeasure.jpa.asynctask.model.AsyncTaskRetryPolicy.fromEnvironment(
-            Map.of(com.forwardmeasure.platform.retry.DependencyRetry.ATTEMPTS, "2"));
+            Map.of(com.forwardmeasure.core.retry.DependencyRetry.ATTEMPTS, "2"));
     try (var fixture = AsyncTaskJpaFixture.create(database)) {
       fixture.transaction(
           context -> {

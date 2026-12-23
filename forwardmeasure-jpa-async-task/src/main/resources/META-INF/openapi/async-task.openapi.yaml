@@ -57,11 +57,11 @@ components:
         error:
           anyOf: [{$ref: '#/components/schemas/TaskErrorReport'}, {type: 'null'}]
         progress:
-          x-field-extra-annotation: '@com.forwardmeasure.platform.typeddata.PassThrough("Each task type supplies its own progress members.")'
+          x-field-extra-annotation: '@com.forwardmeasure.core.typeddata.PassThrough("Each task type supplies its own progress members.")'
     TaskErrorReport:
       type: object
       properties:
         error_code: {type: [string, 'null']}
         error_message: {type: [string, 'null']}
         error_detail:
-          x-field-extra-annotation: '@com.forwardmeasure.platform.typeddata.PassThrough("Each task handler supplies its own error detail.")'
+          x-field-extra-annotation: '@com.forwardmeasure.core.typeddata.PassThrough("Each task handler supplies its own error detail.")'
