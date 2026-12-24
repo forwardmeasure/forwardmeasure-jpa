@@ -35,6 +35,11 @@
     version itself.
     -->
 
+    <properties>
+        <!-- Micronaut modules contain no Quarkus beans, entities, or JAX-RS resources; skip Jandex indexing. -->
+        <jandex.skip>true</jandex.skip>
+    </properties>
+
     <dependencyManagement>
         <dependencies>
             <dependency>
