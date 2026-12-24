@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import javax.sql.DataSource;
 
 /**
@@ -219,14 +220,93 @@ public final class TenantRegistry {
     }
   }
 
-  /** Every registered tenant, active or not, ordered by when it was first registered. */
+  /** Every visible registered tenant, active or not, ordered by when it was first registered. */
   public List<TenantRecord> list() {
-    String sql =
+    try (Connection connection = dataSource.getConnection()) {
+      return list(connection);
+    } catch (SQLException exception) {
+      throw new TenantRegistryException("could not list tenants", exception);
+    }
+  }
+
+  /**
+   * Runs a cluster-level check against a complete registry, keeping registration and lifecycle
+   * changes out until the check finishes. Use only a control-plane maintenance connection; this
+   * refuses an RLS-filtered session even if its visible rows happen to be complete. The caller must
+   * separately fence writes in the tenant databases and keep the check bounded.
+   */
+  public <T> T withCompleteInventory(Function<List<TenantRecord>, T> check) {
+    return withLockedInventory(
+        check,
+        connection -> {
+          try (var lock = connection.createStatement()) {
+            lock.execute("LOCK TABLE public.tenant_registry IN SHARE MODE NOWAIT");
+          }
+          try (var guard = connection.createStatement();
+              var result =
+                  guard.executeQuery(
+                      "SELECT pg_catalog.row_security_active('public.tenant_registry')")) {
+            if (!result.next() || result.getBoolean(1)) {
+              throw new TenantRegistryException(
+                  "a complete tenant inventory requires an unfiltered registry session", null);
+            }
+          }
+          return list(connection);
+        });
+  }
+
+  /**
+   * Holds the registry stable through {@code check}, using only the dedicated function's EXECUTE
+   * privilege. The connection must use a separate maintenance login, not a tenant login.
+   */
+  public <T> T withMaintenanceInventory(Function<List<TenantRecord>, T> check) {
+    return withLockedInventory(
+        check,
+        connection ->
+            readRecords(
+                connection,
+                "SELECT * FROM public.tenant_registry_maintenance_inventory()"
+                    + " ORDER BY created_at, tenant_id"));
+  }
+
+  @FunctionalInterface
+  private interface InventoryReader {
+    List<TenantRecord> read(Connection connection) throws SQLException;
+  }
+
+  private <T> T withLockedInventory(Function<List<TenantRecord>, T> check, InventoryReader reader) {
+    Objects.requireNonNull(check, "check");
+    try (Connection connection = dataSource.getConnection()) {
+      connection.setAutoCommit(false);
+      try {
+        T result = check.apply(reader.read(connection));
+        connection.commit();
+        return result;
+      } catch (SQLException | RuntimeException | Error failure) {
+        try {
+          connection.rollback();
+        } catch (SQLException rollbackFailure) {
+          failure.addSuppressed(rollbackFailure);
+        }
+        throw failure;
+      }
+    } catch (SQLException exception) {
+      throw new TenantRegistryException(
+          "could not lock and read the complete tenant inventory", exception);
+    }
+  }
+
+  private static List<TenantRecord> list(Connection connection) throws SQLException {
+    return readRecords(
+        connection,
         "SELECT tenant_id, tenant_did, alias, database_name, status, cell, created_at FROM"
-            + " tenant_registry ORDER BY created_at";
+            + " public.tenant_registry ORDER BY created_at, tenant_id");
+  }
+
+  private static List<TenantRecord> readRecords(Connection connection, String sql)
+      throws SQLException {
     List<TenantRecord> records = new ArrayList<>();
-    try (Connection connection = dataSource.getConnection();
-        PreparedStatement statement = connection.prepareStatement(sql);
+    try (PreparedStatement statement = connection.prepareStatement(sql);
         ResultSet resultSet = statement.executeQuery()) {
       while (resultSet.next()) {
         records.add(
@@ -239,8 +319,6 @@ public final class TenantRegistry {
                 resultSet.getString("cell"),
                 resultSet.getObject("created_at", OffsetDateTime.class)));
       }
-    } catch (SQLException exception) {
-      throw new TenantRegistryException("could not list tenants", exception);
     }
     return List.copyOf(records);
   }

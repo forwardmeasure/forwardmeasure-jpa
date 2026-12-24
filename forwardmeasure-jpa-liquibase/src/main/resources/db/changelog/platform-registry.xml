@@ -124,4 +124,30 @@
         <addPrimaryKey tableName="lifecycle_admission_lease" columnNames="instance_id,slot" constraintName="pk_lifecycle_admission_lease" />
         <sql>ALTER TABLE lifecycle_admission_lease ADD CONSTRAINT ck_admission_lease_state CHECK ((state = 'free' AND holder_token IS NULL AND claim_deadline IS NULL AND expires_at IS NULL) OR (state = 'claimed' AND holder_token IS NOT NULL AND tenant_id IS NOT NULL AND operation_id IS NOT NULL AND claim_deadline IS NOT NULL AND expires_at IS NULL) OR (state = 'registered' AND holder_token IS NOT NULL AND tenant_id IS NOT NULL AND operation_id IS NOT NULL AND claim_deadline IS NOT NULL AND expires_at IS NOT NULL))</sql>
     </changeSet>
+    <changeSet id="platform-registry-004-maintenance-inventory" author="forwardmeasure">
+        <sql splitStatements="false">
+            CREATE FUNCTION public.tenant_registry_maintenance_inventory()
+              RETURNS TABLE (
+                tenant_id uuid, tenant_did text, alias text, database_name text,
+                status text, cell text, created_at timestamptz)
+              LANGUAGE plpgsql SECURITY DEFINER
+              SET search_path = pg_catalog, pg_temp
+              SET row_security = off
+              AS $body$
+              BEGIN
+                IF EXISTS (SELECT 1 FROM public.tenant_registry_read_limit AS limits
+                            WHERE limits.role_name = session_user::text) THEN
+                  RAISE insufficient_privilege USING MESSAGE =
+                    'tenant-scoped logins cannot inspect the maintenance inventory';
+                END IF;
+                LOCK TABLE public.tenant_registry IN SHARE MODE NOWAIT;
+                RETURN QUERY
+                  SELECT t.tenant_id, t.tenant_did::text, t.alias::text, t.database_name::text,
+                         t.status::text, t.cell::text, t.created_at
+                  FROM public.tenant_registry AS t;
+              END;
+              $body$
+        </sql>
+        <sql>REVOKE ALL ON FUNCTION public.tenant_registry_maintenance_inventory() FROM PUBLIC</sql>
+    </changeSet>
 </databaseChangeLog>

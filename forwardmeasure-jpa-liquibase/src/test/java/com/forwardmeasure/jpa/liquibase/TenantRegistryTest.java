@@ -17,6 +17,8 @@
 package com.forwardmeasure.jpa.liquibase;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -25,10 +27,12 @@ import com.forwardmeasure.core.identifiers.TenantId;
 import com.forwardmeasure.jpa.tenancy.TenantDatabase;
 import com.forwardmeasure.testcontainers.junit.postgresql.WithPostgreSqlContainer;
 import com.forwardmeasure.testcontainers.postgresql.PostgreSqlTestContainer;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.postgresql.ds.PGSimpleDataSource;
 
 /**
  * The injected {@link PostgreSqlTestContainer} database is shared across every test method in this
@@ -185,6 +189,158 @@ class TenantRegistryTest {
     // migrate() call against it.
     registry.migrate();
     assertEquals(0L, registry.migrate().appliedChangeCount());
+  }
+
+  @Test
+  void completeInventoryExcludesRegistryWritersAndRefusesRlsFilteredSessions(
+      PostgreSqlTestContainer database) throws Exception {
+    var registry = new TenantRegistry(database.dataSource());
+    registry.migrate();
+    String visible = randomAlias();
+    String hidden = randomAlias();
+    registry.register(didFor(visible), visible, TenantDatabase.forAlias(visible));
+    registry.register(didFor(hidden), hidden, TenantDatabase.forAlias(hidden));
+    String reader = randomAlias();
+    try (var connection = database.dataSource().getConnection();
+        var statement = connection.createStatement();
+        var limit =
+            connection.prepareStatement(
+                "INSERT INTO public.tenant_registry_read_limit (role_name, alias) VALUES (?, ?)")) {
+      statement.execute("CREATE ROLE " + reader + " LOGIN PASSWORD 'registry-test-password'");
+      statement.execute("GRANT SELECT, UPDATE ON public.tenant_registry TO " + reader);
+      limit.setString(1, reader);
+      limit.setString(2, visible);
+      limit.executeUpdate();
+    }
+
+    var restrictedDataSource = new PGSimpleDataSource();
+    restrictedDataSource.setURL(database.hostJdbcUrl());
+    restrictedDataSource.setUser(reader);
+    restrictedDataSource.setPassword("registry-test-password");
+    var restricted = new TenantRegistry(restrictedDataSource);
+    assertEquals(
+        List.of(visible),
+        restricted.list().stream().map(TenantRegistry.TenantRecord::alias).toList());
+    var refusal =
+        assertThrows(
+            TenantRegistryException.class,
+            () ->
+                restricted.withCompleteInventory(
+                    ignored -> {
+                      throw new AssertionError("partial inventory");
+                    }));
+    assertTrue(refusal.getMessage().contains("unfiltered"));
+
+    try (var writer = database.dataSource().getConnection();
+        var statement = writer.createStatement()) {
+      writer.setAutoCommit(false);
+      var inventory =
+          registry.withCompleteInventory(
+              rows -> {
+                var blocked =
+                    assertThrows(
+                        SQLException.class,
+                        () ->
+                            statement.execute(
+                                "LOCK TABLE public.tenant_registry IN ROW EXCLUSIVE MODE NOWAIT"));
+                assertEquals("55P03", blocked.getSQLState());
+                return rows.stream().map(TenantRegistry.TenantRecord::alias).toList();
+              });
+      assertTrue(inventory.containsAll(List.of(visible, hidden)));
+      writer.rollback();
+      assertFalse(
+          statement.execute("LOCK TABLE public.tenant_registry IN ROW EXCLUSIVE MODE NOWAIT"));
+      assertThrows(
+          TenantRegistryException.class, () -> registry.withCompleteInventory(List::copyOf));
+      writer.rollback();
+    }
+  }
+
+  @Test
+  void delegatedInventoryLocksEveryTenantWithoutGrantingTableAccess(
+      PostgreSqlTestContainer database) throws Exception {
+    var registry = new TenantRegistry(database.dataSource());
+    registry.migrate();
+    String visible = randomAlias();
+    String hidden = randomAlias();
+    registry.register(didFor(visible), visible, TenantDatabase.forAlias(visible));
+    registry.register(didFor(hidden), hidden, TenantDatabase.forAlias(hidden));
+    String role = randomAlias();
+    var login = new PGSimpleDataSource();
+    login.setURL(database.hostJdbcUrl());
+    login.setUser(role);
+    login.setPassword("maintenance-test-password");
+    var maintenance = new TenantRegistry(login);
+
+    try (var admin = database.dataSource().getConnection();
+        var permissions = admin.createStatement()) {
+      permissions.execute("CREATE ROLE " + role + " LOGIN PASSWORD 'maintenance-test-password'");
+      var ungranted =
+          assertThrows(
+              TenantRegistryException.class,
+              () -> maintenance.withMaintenanceInventory(List::copyOf));
+      assertEquals(
+          "42501", assertInstanceOf(SQLException.class, ungranted.getCause()).getSQLState());
+      permissions.execute(
+          "GRANT EXECUTE ON FUNCTION public.tenant_registry_maintenance_inventory() TO " + role);
+      try (var connection = login.getConnection();
+          var statement = connection.createStatement()) {
+        assertEquals(
+            "42501",
+            assertThrows(
+                    SQLException.class,
+                    () -> statement.executeQuery("SELECT tenant_id FROM public.tenant_registry"))
+                .getSQLState());
+        assertEquals(
+            "42501",
+            assertThrows(
+                    SQLException.class,
+                    () ->
+                        statement.executeUpdate(
+                            "UPDATE public.tenant_registry SET status = status WHERE alias = '"
+                                + visible
+                                + "'"))
+                .getSQLState());
+      }
+
+      admin.setAutoCommit(false);
+      var rows =
+          maintenance.withMaintenanceInventory(
+              records -> {
+                var blocked =
+                    assertThrows(
+                        SQLException.class,
+                        () ->
+                            permissions.execute(
+                                "LOCK TABLE public.tenant_registry IN ROW EXCLUSIVE MODE NOWAIT"));
+                assertEquals("55P03", blocked.getSQLState());
+                return records.stream().map(TenantRegistry.TenantRecord::alias).toList();
+              });
+      assertTrue(rows.containsAll(List.of(visible, hidden)));
+      admin.rollback();
+      permissions.execute("LOCK TABLE public.tenant_registry IN ROW EXCLUSIVE MODE NOWAIT");
+      var conflict =
+          assertThrows(
+              TenantRegistryException.class,
+              () -> maintenance.withMaintenanceInventory(List::copyOf));
+      assertEquals(
+          "55P03", assertInstanceOf(SQLException.class, conflict.getCause()).getSQLState());
+      admin.rollback();
+
+      try (var limit =
+          admin.prepareStatement(
+              "INSERT INTO public.tenant_registry_read_limit (role_name, alias) VALUES (?, ?)")) {
+        limit.setString(1, role);
+        limit.setString(2, visible);
+        limit.executeUpdate();
+        admin.commit();
+      }
+      var refused =
+          assertThrows(
+              TenantRegistryException.class,
+              () -> maintenance.withMaintenanceInventory(List::copyOf));
+      assertEquals("42501", assertInstanceOf(SQLException.class, refused.getCause()).getSQLState());
+    }
   }
 
   private TenantRegistry.TenantRecord recordFor(TenantRegistry registry, TenantId tenantId) {
